@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import {
   ArrowRight as ArrowRight,
@@ -30,16 +30,22 @@ export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const login = useAuth((s) => s.login);
+  const user  = useAuth((s) => s.user);
   const syncCart = useCart((s) => s.syncFromServer);
   const syncWishlist = useWishlist((s) => s.syncFromServer);
 
-  const [email, setEmail] = useState("");
+  const redirectTo = searchParams.get("redirect") ?? "/account";
+
+  // Already logged in — redirect immediately
+  useEffect(() => {
+    if (user) router.replace(redirectTo);
+  }, [user, redirectTo, router]);
+
+  const [email,    setEmail]    = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const redirectTo = searchParams.get("redirect") ?? "/account";
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
