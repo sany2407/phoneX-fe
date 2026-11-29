@@ -89,6 +89,11 @@ export const useAuth = create<AuthState>()(
       logout: async () => {
         await authService.logout();
         set({ user: null });
+        // Clear cart and wishlist so a logged-out visitor sees a clean state
+        const { useCart }     = await import("@/lib/stores/cart-store");
+        const { useWishlist } = await import("@/lib/stores/wishlist-store");
+        useCart.getState().clear();
+        useWishlist.setState({ slugs: [] });
       },
 
       fetchMe: async () => {
@@ -134,6 +139,13 @@ export const useAuth = create<AuthState>()(
       signOut: () => {
         tokenStore.clear();
         set({ user: null });
+        // Clear cart and wishlist synchronously
+        import("@/lib/stores/cart-store").then(({ useCart }) => {
+          useCart.getState().setItems([]);
+        });
+        import("@/lib/stores/wishlist-store").then(({ useWishlist }) => {
+          useWishlist.setState({ slugs: [] });
+        });
       },
     }),
     {
