@@ -1,117 +1,111 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { ElementType } from "react";
 import {
-  ArrowRight as ArrowRight,
+  ArrowRight,
   Cpu,
   Tablet,
-  LaptopIcon as Laptop,
+  Laptop,
   Sparkles,
   Smartphone as Phone,
-  Headphones as Earbuds,
+  Headphones,
   Clock as Watch,
 } from "lucide-react";
-import { Card } from "@/components/ui/card";
 import { ScrollReveal } from "@/components/ui/scroll-reveal";
 import { devicesService } from "@/lib/services/devices.service";
 import type { ApiDeviceType } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
 
-type Tone = {
-  /** Plural label shown on the card. */
+// ─── category config ─────────────────────────────────────────────────────────
+
+type CategoryConfig = {
   label: string;
-  /** One-line description of the devices in this category. */
   blurb: string;
   icon: ElementType;
-  /** Card background gradient. */
-  surface: string;
-  /** Soft colour bloom behind the icon. */
-  glow: string;
-  /** Concentric ring around the icon. */
-  ring: string;
-  /** Icon tile text colour. */
-  iconColor: string;
+  /**
+   * Unsplash photo — dark, editorial, device-focused.
+   * w=600&q=80 keeps bandwidth low; next/image optimises further.
+   */
+  image: string;
+  imageAlt: string;
+  /** Overlay gradient so text stays readable over the photo */
+  overlay: string;
 };
 
-const TONES: Record<string, Tone> = {
+const CONFIGS: Record<string, CategoryConfig> = {
   smartphone: {
     label: "Phones",
     blurb: "iPhone, Samsung, Pixel & more",
     icon: Phone,
-    surface: "from-[#e7edff] via-[#f2f6ff] to-[#fffdfa]",
-    glow: "bg-[#8ea8ff]/45",
-    ring: "border-primary/15",
-    iconColor: "text-primary",
+    image:
+      "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=600&q=80&fit=crop",
+    imageAlt: "Modern smartphones arranged on a dark surface",
+    overlay: "from-black/70 via-black/30 to-transparent",
   },
   tablet: {
     label: "Tablets",
     blurb: "iPad, Galaxy Tab & Android",
     icon: Tablet,
-    surface: "from-[#efe9fc] via-[#f7f3ff] to-[#fffdfa]",
-    glow: "bg-[#b79cff]/40",
-    ring: "border-violet-500/15",
-    iconColor: "text-violet-600",
+    image:
+      "https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0?w=600&q=80&fit=crop",
+    imageAlt: "iPad Pro on a minimal desk",
+    overlay: "from-black/65 via-black/25 to-transparent",
   },
   laptop: {
     label: "Laptops",
     blurb: "MacBook, Windows & gaming",
     icon: Laptop,
-    surface: "from-[#fbf0df] via-[#fdf7ee] to-[#fffdfa]",
-    glow: "bg-[#f0bd6a]/40",
-    ring: "border-amber-500/15",
-    iconColor: "text-amber-700",
+    image:
+      "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=80&fit=crop",
+    imageAlt: "MacBook on a wooden desk",
+    overlay: "from-black/70 via-black/30 to-transparent",
   },
   earbuds: {
     label: "Earbuds",
     blurb: "Cases, pods & charging boxes",
-    icon: Earbuds,
-    surface: "from-[#e5f5ec] via-[#f2fbf6] to-[#fffdfa]",
-    glow: "bg-[#74d3a2]/40",
-    ring: "border-emerald-500/15",
-    iconColor: "text-emerald-700",
+    icon: Headphones,
+    image:
+      "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=600&q=80&fit=crop",
+    imageAlt: "Wireless earbuds in charging case",
+    overlay: "from-black/70 via-black/30 to-transparent",
   },
   smartwatch: {
     label: "Smartwatches",
     blurb: "Watch bodies, straps & bands",
     icon: Watch,
-    surface: "from-[#fbe8e6] via-[#fdf3f1] to-[#fffdfa]",
-    glow: "bg-[#f09a92]/40",
-    ring: "border-rose-500/15",
-    iconColor: "text-rose-600",
+    image:
+      "https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=600&q=80&fit=crop",
+    imageAlt: "Apple Watch on a dark surface",
+    overlay: "from-black/70 via-black/30 to-transparent",
   },
 };
 
-/** Preferred order — anything else the API adds lands after these. */
 const TYPE_ORDER = ["smartphone", "tablet", "laptop", "earbuds", "smartwatch"];
 
-/**
- * Rendered when the catalogue request fails, so the section still gives
- * shoppers a way into every device category instead of silently vanishing.
- * Counts are omitted in that state — we never invent a "0 models" figure.
- */
 const CORE_TYPES: ApiDeviceType[] = TYPE_ORDER.map((slug) => ({
   id: slug,
-  name: TONES[slug]?.label ?? slug,
+  name: CONFIGS[slug]?.label ?? slug,
   slug,
   isActive: true,
   createdAt: "",
 }));
 
-function toneFor(type: ApiDeviceType): Tone {
+function configFor(type: ApiDeviceType): CategoryConfig {
   return (
-    TONES[type.slug] ?? {
+    CONFIGS[type.slug] ?? {
       label: type.name,
       blurb: `Skins & wraps for ${type.name.toLowerCase()}`,
       icon: Cpu,
-      surface: "from-[#ece8e1] via-[#f6f3ee] to-[#fffdfa]",
-      glow: "bg-foreground/10",
-      ring: "border-foreground/10",
-      iconColor: "text-muted-foreground",
+      image:
+        "https://images.unsplash.com/photo-1468436139062-f60a71c5c892?w=600&q=80&fit=crop",
+      imageAlt: "Device on a desk",
+      overlay: "from-black/70 via-black/30 to-transparent",
     }
   );
 }
 
 function modelCount(type: ApiDeviceType): number | null {
-  return type._count ? type._count.models ?? 0 : null;
+  return type._count ? (type._count.models ?? 0) : null;
 }
 
 function orderIndex(slug: string): number {
@@ -121,13 +115,14 @@ function orderIndex(slug: string): number {
 
 async function loadTypes(): Promise<{ types: ApiDeviceType[]; live: boolean }> {
   try {
-    const types = (await devicesService.getDeviceTypes({ revalidate: 300 })).filter(
-      (type) => type.isActive
-    );
+    const types = (
+      await devicesService.getDeviceTypes({ revalidate: 300 })
+    ).filter((t) => t.isActive);
     if (types.length === 0) return { types: CORE_TYPES, live: false };
     return {
       types: [...types].sort(
-        (a, b) => orderIndex(a.slug) - orderIndex(b.slug) || a.name.localeCompare(b.name)
+        (a, b) =>
+          orderIndex(a.slug) - orderIndex(b.slug) || a.name.localeCompare(b.name)
       ),
       live: true,
     };
@@ -136,120 +131,179 @@ async function loadTypes(): Promise<{ types: ApiDeviceType[]; live: boolean }> {
   }
 }
 
+// ─── card ────────────────────────────────────────────────────────────────────
+
 function DeviceCategoryCard({
   type,
   badge,
   count,
   delay,
+  priority,
 }: {
   type: ApiDeviceType;
   badge?: string;
   count: number | null;
   delay: number;
+  priority?: boolean;
 }) {
-  const tone = toneFor(type);
-  const Icon = tone.icon;
-  const subline =
-    count === null ? tone.blurb : count > 0 ? `${count} models` : "Launching soon";
+  const cfg  = configFor(type);
+  const Icon = cfg.icon;
+  const sub  =
+    count === null
+      ? cfg.blurb
+      : count > 0
+        ? `${count} models`
+        : "Launching soon";
 
   return (
     <ScrollReveal
       className="reveal h-full"
       style={{ "--reveal-delay": `${delay}ms` } as React.CSSProperties}
     >
-      <Card
-        className={cn(
-          "group relative h-full gap-0 overflow-hidden py-0 ring-1 ring-black/[0.04]",
-          "bg-gradient-to-br",
-          "transition-[transform,box-shadow] duration-300 ease-out",
-          "hover:-translate-y-1 hover:shadow-card-hover",
-          tone.surface
-        )}
+      <Link
+        href={`/devices/${type.slug}`}
+        aria-label={`Shop ${cfg.label} skins${count !== null ? ` — ${count} models` : ""}`}
+        className="group relative block h-full overflow-hidden rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
-        <Link
-          href={`/devices/${type.slug}`}
-          className="flex h-full flex-col p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-          aria-label={`Shop ${tone.label} skins${count !== null ? ` — ${count} models` : ""}`}
-        >
-          <div className="flex items-start justify-between gap-2">
-            {badge ? (
-              <span
-                className={cn(
-                  "rounded-full px-2.5 py-1 text-[10px] font-bold uppercase leading-none tracking-[0.08em]",
-                  badge === "Bestseller"
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-white/70 text-muted-foreground ring-1 ring-black/5 backdrop-blur-sm"
-                )}
-              >
-                {badge}
-              </span>
-            ) : (
-              <span aria-hidden="true" />
+        {/* Photo */}
+        <div className="relative aspect-[3/4] w-full overflow-hidden">
+          <Image
+            src={cfg.image}
+            alt={cfg.imageAlt}
+            fill
+            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
+            className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06]"
+            priority={priority}
+          />
+          {/* Gradient overlay */}
+          <div
+            className={cn(
+              "absolute inset-0 bg-gradient-to-t",
+              cfg.overlay
             )}
-
-            <ArrowRight
-              aria-hidden="true"
-              className="size-4 -translate-x-1 text-foreground/45 opacity-0 transition-[opacity,transform] duration-200 ease-out group-hover:translate-x-0 group-hover:opacity-100"
-            />
-          </div>
-
-          {/* Device icon, floating on a soft halo */}
-          <div className="relative flex flex-1 items-center justify-center py-5">
-            <span
-              aria-hidden="true"
-              className={cn("absolute size-24 rounded-full blur-2xl", tone.glow)}
-            />
-            <span
-              aria-hidden="true"
-              className={cn(
-                "absolute size-[5.25rem] rounded-full border",
-                tone.ring
-              )}
-            />
+          />
+          {/* Badge */}
+          {badge && (
             <span
               className={cn(
-                "relative grid size-16 place-items-center rounded-2xl bg-white/75 shadow-[0_2px_10px_rgba(28,26,23,0.06)] ring-1 ring-black/[0.04] backdrop-blur-sm",
-                tone.iconColor
+                "absolute left-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest",
+                badge === "Bestseller"
+                  ? "bg-primary text-white"
+                  : badge === "Coming soon"
+                    ? "bg-white/20 text-white backdrop-blur-sm ring-1 ring-white/20"
+                    : "bg-white text-foreground"
               )}
             >
-              <Icon className="size-8" aria-hidden="true" />
+              {badge}
             </span>
-          </div>
+          )}
+          {/* Arrow — appears on hover */}
+          <span className="absolute right-3 top-3 grid size-8 place-items-center rounded-full bg-white/15 text-white opacity-0 backdrop-blur-sm ring-1 ring-white/20 transition-all duration-200 group-hover:opacity-100">
+            <ArrowRight className="size-3.5" aria-hidden="true" />
+          </span>
+        </div>
 
-          <div className="mt-auto">
-            <h3 className="text-[15px] font-semibold leading-tight tracking-[-0.01em]">
-              {tone.label}
-            </h3>
-            <p className="mt-1 text-xs text-muted-foreground">{subline}</p>
+        {/* Label bar */}
+        <div className="border border-t-0 border-border/60 rounded-b-2xl bg-card px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted">
+              <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[15px] font-semibold leading-tight tracking-tight">
+                {cfg.label}
+              </p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{sub}</p>
+            </div>
           </div>
-        </Link>
-      </Card>
+        </div>
+      </Link>
     </ScrollReveal>
   );
 }
 
-/**
- * "Shop by device" — the entry point for every device category the catalogue
- * supports, placed directly under the hero.
- *
- * Device types come from the live API, including the ones with no models yet
- * (they get an honest "Launching soon" badge rather than being hidden). A
- * failed request falls back to the core categories with no counts.
- */
+// ─── Custom studio card ───────────────────────────────────────────────────────
+
+function CustomStudioCard({ delay }: { delay: number }) {
+  return (
+    <ScrollReveal
+      className="reveal h-full"
+      style={{ "--reveal-delay": `${delay}ms` } as React.CSSProperties}
+    >
+      <Link
+        href="/customize"
+        aria-label="Create a custom skin in the studio"
+        className="group relative block h-full overflow-hidden rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+      >
+        {/* Dark photo base */}
+        <div className="relative aspect-[3/4] w-full overflow-hidden bg-foreground">
+          <Image
+            src="https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=600&q=80&fit=crop"
+            alt="Artist painting on canvas"
+            fill
+            sizes="(max-width: 640px) 50vw, 20vw"
+            className="object-cover opacity-40 transition-transform duration-700 ease-out group-hover:scale-[1.06]"
+          />
+          {/* Gradient + ambient glow */}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#1c1a17]/90 via-[#1c1a17]/40 to-transparent" />
+          <div className="pointer-events-none absolute -right-6 -top-6 size-32 rounded-full bg-primary/40 blur-3xl" />
+
+          {/* Centred sparkle icon */}
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="grid size-16 place-items-center rounded-2xl bg-white/10 text-white ring-1 ring-white/20 backdrop-blur-sm">
+              <Sparkles className="size-8" aria-hidden="true" />
+            </span>
+          </div>
+
+          {/* Badge */}
+          <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-foreground">
+            Custom
+          </span>
+          {/* Arrow */}
+          <span className="absolute right-3 top-3 grid size-8 place-items-center rounded-full bg-white/15 text-white opacity-0 backdrop-blur-sm ring-1 ring-white/20 transition-all duration-200 group-hover:opacity-100">
+            <ArrowRight className="size-3.5" aria-hidden="true" />
+          </span>
+        </div>
+
+        {/* Label bar */}
+        <div className="rounded-b-2xl bg-foreground px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-white/10">
+              <Sparkles className="size-4 text-white/70" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[15px] font-semibold leading-tight tracking-tight text-white">
+                Custom skins
+              </p>
+              <p className="mt-0.5 truncate text-xs text-white/50">
+                Upload art, build your own
+              </p>
+            </div>
+          </div>
+        </div>
+      </Link>
+    </ScrollReveal>
+  );
+}
+
+// ─── section ─────────────────────────────────────────────────────────────────
+
 export async function DeviceCategoryShowcase() {
   const { types, live } = await loadTypes();
 
-  const counts = types.map(modelCount);
+  const counts  = types.map(modelCount);
   const topCount = live ? Math.max(...counts.map((c) => c ?? 0)) : 0;
-  // Exactly one "Bestseller" badge, on the category with the most models.
-  const bestId =
-    topCount > 0 ? types[counts.findIndex((count) => count === topCount)]?.id : undefined;
+  const bestId  =
+    topCount > 0
+      ? types[counts.findIndex((c) => c === topCount)]?.id
+      : undefined;
 
   return (
     <section
       className="container-x section-pad"
       aria-labelledby="device-categories-heading"
     >
+      {/* Header */}
       <ScrollReveal className="reveal flex items-end justify-between gap-4">
         <div className="max-w-xl">
           <p className="text-label-sm text-primary">Device categories</p>
@@ -269,6 +323,7 @@ export async function DeviceCategoryShowcase() {
         </Link>
       </ScrollReveal>
 
+      {/* Cards grid */}
       <ul className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
         {types.map((type, i) => {
           const count = counts[i];
@@ -286,65 +341,19 @@ export async function DeviceCategoryShowcase() {
                 badge={badge}
                 count={count}
                 delay={Math.min(i, 5) * 50}
+                priority={i < 3}
               />
             </li>
           );
         })}
 
-        {/* Custom studio — the "build your own" category */}
+        {/* Custom studio */}
         <li className="min-w-0">
-          <ScrollReveal
-            className="reveal h-full"
-            style={{ "--reveal-delay": "300ms" } as React.CSSProperties}
-          >
-            <Card className="group relative h-full gap-0 overflow-hidden bg-[#1c1a17] py-0 text-white ring-1 ring-black/10 transition-[transform,box-shadow] duration-300 ease-out hover:-translate-y-1 hover:shadow-card-hover">
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-6 -top-8 size-28 rounded-full bg-primary/30 blur-3xl"
-              />
-              <Link
-                href="/customize"
-                className="relative flex h-full flex-col p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
-                aria-label="Create a custom skin in the studio"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold uppercase leading-none tracking-[0.08em] text-[#1c1a17]">
-                    Custom
-                  </span>
-                  <ArrowRight
-                    aria-hidden="true"
-                    className="size-4 -translate-x-1 text-white/50 opacity-0 transition-[opacity,transform] duration-200 ease-out group-hover:translate-x-0 group-hover:opacity-100"
-                  />
-                </div>
-
-                <div className="relative flex flex-1 items-center justify-center py-5">
-                  <span
-                    aria-hidden="true"
-                    className="absolute size-24 rounded-full bg-white/10 blur-2xl"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="absolute size-[5.25rem] rounded-full border border-white/15"
-                  />
-                  <span className="relative grid size-16 place-items-center rounded-2xl bg-white/10 text-white ring-1 ring-white/15 backdrop-blur-sm">
-                    <Sparkles className="size-8" aria-hidden="true" />
-                  </span>
-                </div>
-
-                <div className="mt-auto">
-                  <h3 className="text-[15px] font-semibold leading-tight tracking-[-0.01em]">
-                    Custom skins
-                  </h3>
-                  <p className="mt-1 text-xs text-white/55">
-                    Upload art, build your own
-                  </p>
-                </div>
-              </Link>
-            </Card>
-          </ScrollReveal>
+          <CustomStudioCard delay={types.length * 50} />
         </li>
       </ul>
 
+      {/* Mobile "all devices" link */}
       <div className="mt-6 sm:hidden">
         <Link
           href="/devices"
