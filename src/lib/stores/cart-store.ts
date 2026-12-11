@@ -92,13 +92,16 @@ export const useCart = create<CartState>()(
       error: null,
 
       // ----------------------------------------------------------------
-      // Add — optimistic local update, then sync to server
+      // Add — optimistic local update, then post to server.
+      // We deliberately do NOT replace local items with the server
+      // response because the server may return items without full
+      // variant nesting, which would wipe the cart display.
       // ----------------------------------------------------------------
 
       add: async (item) => {
         const { qty = 1, ...rest } = item;
 
-        // Optimistic update
+        // 1. Optimistic update — always visible immediately
         set((s) => {
           const existing = s.items.find((i) => i.key === rest.key);
           if (existing) {
@@ -111,20 +114,20 @@ export const useCart = create<CartState>()(
           return { items: [...s.items, { ...rest, qty }] };
         });
 
+        // 2. If authenticated and has a variantId, also push to server cart
         if (!isAuthenticated() || !item.refId) return;
 
-        set({ syncing: true, error: null });
         try {
-          const cart = await cartService.addItem({
+          await cartService.addItem({
             variantId: item.refId,
             quantity: qty,
           });
-          set({ items: apiCartToItems(cart), syncing: false });
-        } catch (err) {
-          set({
-            syncing: false,
-            error: err instanceof Error ? err.message : "Failed to update cart",
-          });
+          // Server acknowledged — do NOT replace local items with response
+          // (server response may lack full nesting). Local state is authoritative
+          // for display; server cart is authoritative for checkout.
+        } catch {
+          // Non-fatal — local cart still shows the item, syncToServer
+          // at checkout will retry.
         }
       },
 
@@ -138,15 +141,11 @@ export const useCart = create<CartState>()(
 
         if (!isAuthenticated()) return;
 
-        set({ syncing: true, error: null });
         try {
-          const cart = await cartService.removeItem(key);
-          set({ items: apiCartToItems(cart), syncing: false });
-        } catch (err) {
-          set({
-            syncing: false,
-            error: err instanceof Error ? err.message : "Failed to remove item",
-          });
+          await cartService.removeItem(key);
+          // Don't replace local state with server response
+        } catch {
+          // Non-fatal
         }
       },
 
@@ -166,17 +165,11 @@ export const useCart = create<CartState>()(
 
         if (!isAuthenticated()) return;
 
-        set({ syncing: true, error: null });
         try {
-          const cart = await cartService.updateItem(key, {
-            quantity: clamped,
-          });
-          set({ items: apiCartToItems(cart), syncing: false });
-        } catch (err) {
-          set({
-            syncing: false,
-            error: err instanceof Error ? err.message : "Failed to update quantity",
-          });
+          await cartService.updateItem(key, { quantity: clamped });
+          // Don't replace local state with server response
+        } catch {
+          // Non-fatal
         }
       },
 
