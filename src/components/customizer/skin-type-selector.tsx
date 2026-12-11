@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { MaterialId } from "@/lib/types";
@@ -48,14 +48,25 @@ export function SkinTypeSelector({
 
 export function UploadField({
   onImage,
+  onCloudinaryUrl,
   label = "Upload your design",
   variant = "default",
 }: {
+  /**
+   * Called with a local data URL immediately for instant preview — no network wait.
+   */
   onImage: (dataUrl: string) => void;
+  /**
+   * Called with the Cloudinary URL once the upload completes.
+   * Wire this to the state used for `customImageUrl` when adding to cart.
+   */
+  onCloudinaryUrl?: (url: string) => void;
   label?: string;
   variant?: "default" | "outline";
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
   return (
     <>
       <input
@@ -73,17 +84,49 @@ export function UploadField({
             toast.error("Please choose a PNG or JPG image.");
             return;
           }
+
+          // 1. Show preview instantly using a local data URL
           const { fileToDownscaledDataURL } = await import("@/lib/editor/image-upload");
           try {
-            onImage(await fileToDownscaledDataURL(file));
-            toast.success("Artwork added to your device");
+            const dataUrl = await fileToDownscaledDataURL(file);
+            onImage(dataUrl);
+            toast.success("Artwork added — uploading to server…");
           } catch {
             toast.error("That image could not be processed. Try another file.");
+            return;
+          }
+
+          // 2. Upload to Cloudinary in the background
+          if (onCloudinaryUrl) {
+            setUploading(true);
+            try {
+              const { customSkinsService } = await import("@/lib/services/custom-skins.service");
+              const result = await customSkinsService.uploadImage(file);
+              onCloudinaryUrl(result.url);
+              toast.success("Artwork ready to print");
+            } catch (err) {
+              toast.error(
+                err instanceof Error
+                  ? err.message
+                  : "Upload failed — your preview is still visible but the image wasn't saved."
+              );
+            } finally {
+              setUploading(false);
+            }
           }
         }}
       />
-      <Button type="button" variant={variant} onClick={() => inputRef.current?.click()}>
-        {label}
+      <Button
+        type="button"
+        variant={variant}
+        disabled={uploading}
+        onClick={() => inputRef.current?.click()}
+        className="gap-2"
+      >
+        {uploading && (
+          <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+        )}
+        {uploading ? "Uploading…" : label}
       </Button>
     </>
   );

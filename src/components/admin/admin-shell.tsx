@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";import {
   ChevronLeftIcon as ChevronLeft,
   ClipboardIcon as ClipboardList,
   Cpu,
+  ImageIcon,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -41,7 +42,8 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { href: "/admin",              label: "Dashboard",  icon: LayoutDashboard, exact: true },
-  { href: "/admin/orders",       label: "Orders",     icon: ClipboardList },
+  { href: "/admin/orders",        label: "Orders",        icon: ClipboardList },
+  { href: "/admin/custom-orders", label: "Custom orders", icon: ImageIcon },
   { href: "/admin/products",     label: "Products",   icon: Box },
   { href: "/admin/inventory",    label: "Inventory",  icon: Package },
   { href: "/admin/devices",      label: "Devices",    icon: Cpu },

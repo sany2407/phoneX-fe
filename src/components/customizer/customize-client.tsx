@@ -80,7 +80,10 @@ interface StudioInit {
   step: Step;
   model: PickerModel | null;
   skinType: MaterialId;
+  /** Local data URL — used only for the preview */
   imageSrc?: string;
+  /** Cloudinary URL — used for the actual order */
+  cloudinaryUrl?: string;
   savedId: string | null;
 }
 
@@ -91,7 +94,7 @@ export function CustomizeClient() {
   // Re-initialise when the deep-link params change (render-adjust pattern)
   const paramKey = params.toString();
   const [prevKey, setPrevKey] = useState(paramKey);
-  const [init, setInit] = useState<StudioInit>({ step: "device", model: null, skinType: "matte", savedId: null });
+  const [init, setInit] = useState<StudioInit>({ step: "device", model: null, skinType: "matte", savedId: null, cloudinaryUrl: undefined });
   const [linkReady, setLinkReady] = useState(false);
   if (paramKey !== prevKey) {
     setPrevKey(paramKey);
@@ -115,11 +118,11 @@ export function CustomizeClient() {
           const existing = useDesigns.getState().designs.find((d) => d.id === designId);
           const model = existing ? getModel(existing.deviceId) : undefined;
           if (existing && model) {
-            setInit({ step: "design", model, skinType: existing.skinType, imageSrc: existing.imageSrc, savedId: existing.id });
+            setInit({ step: "design", model, skinType: existing.skinType, imageSrc: existing.imageSrc, cloudinaryUrl: undefined, savedId: existing.id });
           }
         } else if (deviceId) {
           const model = getModel(deviceId);
-          if (model) setInit({ step: "design", model, skinType: "matte", savedId: null });
+          if (model) setInit({ step: "design", model, skinType: "matte", savedId: null, cloudinaryUrl: undefined });
         }
       } finally {
         if (!cancelled) setLinkReady(true);
@@ -128,7 +131,7 @@ export function CustomizeClient() {
     return () => { cancelled = true; };
   }, [params, linkReady]);
 
-  const { step, model, skinType, imageSrc, savedId } = init;
+  const { step, model, skinType, imageSrc, cloudinaryUrl, savedId } = init;
 
   const patch = (p: Partial<StudioInit>) => setInit((s) => ({ ...s, ...p }));
 
@@ -213,14 +216,17 @@ export function CustomizeClient() {
               <UploadField
                 label={imageSrc ? "Replace image" : "Upload image"}
                 onImage={(src) => {
-                  patch({ imageSrc: src, savedId: null });
+                  patch({ imageSrc: src, cloudinaryUrl: undefined, savedId: null });
+                }}
+                onCloudinaryUrl={(url) => {
+                  patch({ cloudinaryUrl: url });
                 }}
               />
               {imageSrc && (
                 <Button
                   variant="outline"
                   onClick={() => {
-                    patch({ imageSrc: undefined, savedId: null });
+                    patch({ imageSrc: undefined, cloudinaryUrl: undefined, savedId: null });
                   }}
                 >
                   <RotateCcw /> Remove
@@ -294,21 +300,37 @@ export function CustomizeClient() {
                 size="lg"
                 variant="outline"
                 className="h-12"
-                disabled={!imageSrc}
-                onClick={() => {
-                  useCart.getState().add({
-                    key: `custom:${savedId ?? uid()}:${model.id}:${skinType}`,
-                    kind: "custom",
-                    title: "Custom skin",
-                    subtitle: `${materialLabel(skinType)} · ${model.name}`,
-                    deviceId: model.id,
-                    deviceName: model.name,
-                    unitPrice: customPrice(model.kind, skinType),
-                    thumb: imageSrc,
-                    designId: savedId ?? undefined,
-                  });
-                  toast.success("Added to cart");
-                  router.push("/cart");
+                disabled={!imageSrc || !cloudinaryUrl}
+                onClick={async () => {
+                  if (!cloudinaryUrl) {
+                    toast.error("Image is still uploading — please wait a moment.");
+                    return;
+                  }
+                  try {
+                    const { customSkinsService } = await import("@/lib/services/custom-skins.service");
+                    await customSkinsService.addToCart({
+                      deviceModelId: model.id,
+                      customImageUrl: cloudinaryUrl,
+                      quantity: 1,
+                    });
+                    toast.success("Custom skin added to cart!");
+                    router.push("/cart");
+                  } catch {
+                    // Fallback: add locally so the user isn't blocked
+                    useCart.getState().add({
+                      key: `custom:${savedId ?? uid()}:${model.id}:${skinType}`,
+                      kind: "custom",
+                      title: "Custom skin",
+                      subtitle: `${materialLabel(skinType)} · ${model.name}`,
+                      deviceId: model.id,
+                      deviceName: model.name,
+                      unitPrice: customPrice(model.kind, skinType),
+                      thumb: imageSrc,
+                      designId: savedId ?? undefined,
+                    });
+                    toast.success("Added to cart");
+                    router.push("/cart");
+                  }
                 }}
               >
                 <ShoppingBag /> Add to Cart
@@ -318,6 +340,12 @@ export function CustomizeClient() {
               <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <ImageUp className="size-3.5" aria-hidden="true" />
                 Upload an image first — then save it or send it straight to the printer.
+              </p>
+            )}
+            {imageSrc && !cloudinaryUrl && (
+              <p className="mt-3 flex items-center gap-1.5 text-xs text-amber-600">
+                <span className="size-3.5 animate-spin rounded-full border-2 border-amber-600 border-t-transparent" />
+                Uploading your artwork… Add to cart will unlock when done.
               </p>
             )}
             <p className="mt-4 text-xs text-muted-foreground">
