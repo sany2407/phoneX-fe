@@ -33,6 +33,7 @@ interface CartState {
 
   // Server-sync helpers
   syncFromServer: () => Promise<void>;
+  syncToServer: () => Promise<void>;
   setItems: (items: CartItem[]) => void;
 }
 
@@ -40,25 +41,36 @@ interface CartState {
 // Adapter: API cart item → frontend CartItem
 // ---------------------------------------------------------------------------
 
-function toCartItem(apiItem: ApiCartItem): CartItem {
-  const { product, deviceModel } = apiItem.variant;
-  return {
-    // Use the server-side cart item id as the key so mutations can reference it
-    key: apiItem.id,
-    kind: "skin",
-    title: product.name,
-    subtitle: deviceModel.name,
-    deviceId: deviceModel.id,
-    deviceName: deviceModel.name,
-    unitPrice: apiItem.unitPrice,
-    qty: apiItem.quantity,
-    thumb: primaryImage(product),
-    refId: apiItem.variantId,
-  };
+function toCartItem(apiItem: ApiCartItem): CartItem | null {
+  try {
+    const variant  = apiItem.variant;
+    const product  = variant?.product;
+    const devModel = variant?.deviceModel;
+
+    // Guard: if the backend didn't include variant details, skip this item
+    // rather than crashing the whole cart.
+    if (!variant || !product) return null;
+
+    return {
+      key:        apiItem.id,
+      kind:       "skin",
+      title:      product.name ?? "Skin",
+      subtitle:   devModel?.name ?? "",
+      deviceId:   devModel?.id ?? "",
+      deviceName: devModel?.name ?? "",
+      unitPrice:  Number(apiItem.unitPrice) || 0,
+      qty:        apiItem.quantity,
+      thumb:      primaryImage(product),
+      refId:      apiItem.variantId,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function apiCartToItems(apiCart: ApiCart): CartItem[] {
-  return apiCart.items.map(toCartItem);
+  if (!apiCart?.items) return [];
+  return apiCart.items.map(toCartItem).filter((i): i is CartItem => i !== null);
 }
 
 // ---------------------------------------------------------------------------
@@ -229,6 +241,37 @@ export const useCart = create<CartState>()(
           set({ items: apiCartToItems(cart), syncing: false });
         } catch {
           // Non-fatal — keep local items
+          set({ syncing: false });
+        }
+      },
+
+      /**
+       * Push any locally-added items (those with a refId/variantId) that
+       * haven't yet been synced to the server cart.
+       * Called right before checkout to guarantee the server cart matches
+       * what the user sees locally.
+       */
+      syncToServer: async () => {
+        if (!isAuthenticated()) return;
+
+        const { items } = get();
+        // Items that have a variantId (refId) can be pushed to the server.
+        const unsynced = items.filter((i) => i.refId);
+        if (unsynced.length === 0) return;
+
+        set({ syncing: true, error: null });
+        try {
+          // Add each item — the backend deduplicates by variantId.
+          for (const item of unsynced) {
+            await cartService.addItem({
+              variantId: item.refId!,
+              quantity: item.qty,
+            });
+          }
+          // Refresh local state from the authoritative server cart.
+          const cart = await cartService.get();
+          set({ items: apiCartToItems(cart), syncing: false });
+        } catch {
           set({ syncing: false });
         }
       },

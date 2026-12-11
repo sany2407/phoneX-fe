@@ -238,7 +238,11 @@ export default function CheckoutPage() {
       // 2. Get / create address
       const addressId = await getOrCreateAddressId();
 
-      // 3. Create phonex order
+      // 3. Sync local cart to server — ensures all items are committed
+      //    before checkout reads from the server-side cart.
+      await useCart.getState().syncToServer();
+
+      // 4. Create phonex order
       const apiOrder = await ordersService.checkout({
         addressId,
         couponCode: applied?.coupon.code,
