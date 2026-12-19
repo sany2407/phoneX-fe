@@ -2,21 +2,22 @@
  * Canonical API base URL for every server-side and browser request.
  *
  * `NEXT_PUBLIC_API_URL` is inlined at build time, so a stale hosting env var
- * follows the bundle around. The retired Render deployment still answers, but
- * its catalogue omits current fields (material/finish) and breaks product
- * rendering. Normalise that host to the live API here instead of letting a
- * misconfigured deploy ship a broken storefront.
+ * follows the bundle around. The live production backend is the Render
+ * service (`phonex-be.onrender.com`). Older deployments still point at
+ * `phonexbe.innocollab.in`, which is no longer reachable — normalize that dead
+ * host to the live Render API so a stale env var cannot ship a broken
+ * storefront.
  *
  * Keep the local fallback in sync with the backend's `/api/v1` prefix.
  */
 const LOCAL_FALLBACK = "http://localhost:5000/api/v1";
-const RETIRED_HOST = "https://phonex-be.onrender.com";
-const LIVE_HOST = "https://phonexbe.innocollab.in";
+const DEAD_HOST = "https://phonexbe.innocollab.in";
+const LIVE_HOST = "https://phonex-be.onrender.com";
 
 function resolveApiBase(raw: string | undefined): string {
   const base = (raw?.trim() || LOCAL_FALLBACK).replace(/\/+$/, "");
-  return base.startsWith(RETIRED_HOST)
-    ? LIVE_HOST + base.slice(RETIRED_HOST.length)
+  return base.startsWith(DEAD_HOST)
+    ? LIVE_HOST + base.slice(DEAD_HOST.length)
     : base;
 }
 
