@@ -3,7 +3,6 @@ import type {
   ApiOrder,
   ApiOrderStatus,
   ApiProduct,
-  ApiVariant,
   ApiBrand,
   ApiDeviceModel,
   ApiDeviceType,
@@ -29,58 +28,28 @@ import type {
 export interface CreateProductPayload {
   name: string;
   description?: string;
-  categoryId: string;
-  images?: string[];
+  /** The single device model this design is cut for. */
+  deviceModelId: string;
+  /** At least one design category (many-to-many). */
+  categoryIds: string[];
+  sku: string;
+  price: number;
+  comparePrice?: number | null;
+  stock?: number;
+  reservedStock?: number;
+  material?: string;
+  finish?: string;
+  tags?: string[];
+  isNew?: boolean;
   isFeatured?: boolean;
+  images?: string[];
+  isActive?: boolean;
 }
+
+export type UpdateProductPayload = Partial<CreateProductPayload>;
 
 export interface AddProductImagesPayload {
   images: string[];
-}
-
-/** One device model this design is cut for, inside a create-with-variants call. */
-export interface CreateProductVariantInput {
-  deviceModelId: string;
-  price: number;
-  comparePrice?: number;
-  stock: number;
-  /** Phone mockups for this specific model (upload to the `variants` folder). */
-  images?: string[];
-}
-
-export interface CreateProductWithVariantsPayload {
-  name: string;
-  description?: string;
-  categoryId: string;
-  /** Flat design artwork (upload to the `products` folder). */
-  images?: string[];
-  isFeatured?: boolean;
-  /** One entry per device model. Device models must be unique. */
-  variants: CreateProductVariantInput[];
-}
-
-// ---------------------------------------------------------------------------
-// Variants
-// ---------------------------------------------------------------------------
-
-export interface CreateVariantPayload {
-  productId: string;
-  deviceModelId: string;
-  sku: string;
-  price: number;
-  comparePrice?: number;
-  stock: number;
-  /** Per-variant mockups (the design shown on this specific device model). */
-  images?: string[];
-}
-
-export interface UpdateVariantPayload {
-  price?: number;
-  comparePrice?: number | null;
-  stock?: number;
-  /** Per-variant mockups (upload via POST /upload/single?folder=variants). */
-  images?: string[];
-  isActive?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -237,26 +206,12 @@ export const adminService = {
     return api.post<ApiProduct>("/admin/products", payload);
   },
 
-  /**
-   * POST /admin/products/with-variants
-   *
-   * Product + every variant in a single request, committed in one DB
-   * transaction — if any variant fails the whole thing rolls back.
-   * SKUs are generated server-side as `<slug>-<deviceModelId>`.
-   * Returns the product with its variants populated.
-   */
-  createProductWithVariants(
-    payload: CreateProductWithVariantsPayload
-  ): Promise<ApiProduct> {
-    return api.post<ApiProduct>("/admin/products/with-variants", payload);
-  },
-
   /** PUT /admin/products/:id */
-  updateProduct(id: string, payload: Partial<CreateProductPayload>): Promise<ApiProduct> {
+  updateProduct(id: string, payload: UpdateProductPayload): Promise<ApiProduct> {
     return api.put<ApiProduct>(`/admin/products/${id}`, payload);
   },
 
-  /** DELETE /admin/products/:id */
+  /** DELETE /admin/products/:id — soft delete (deactivates). */
   deleteProduct(id: string): Promise<void> {
     return api.delete<void>(`/admin/products/${id}`);
   },
@@ -265,21 +220,10 @@ export const adminService = {
   addProductImages(id: string, payload: AddProductImagesPayload): Promise<ApiProduct> {
     return api.post<ApiProduct>(`/admin/products/${id}/images`, payload);
   },
-  // ── Variants ───────────────────────────────────────────────────────────────
-
-  /** POST /admin/variants */
-  createVariant(payload: CreateVariantPayload): Promise<ApiVariant> {
-    return api.post<ApiVariant>("/admin/variants", payload);
-  },
-
-  /** PUT /admin/variants/:id */
-  updateVariant(id: string, payload: UpdateVariantPayload): Promise<ApiVariant> {
-    return api.put<ApiVariant>(`/admin/variants/${id}`, payload);
-  },
 
   // ── Inventory ──────────────────────────────────────────────────────────────
 
-  /** GET /admin/inventory — backend returns { variants, total } */
+  /** GET /admin/inventory — product-level rows with `pagination` meta. */
   async getInventory(params?: {
     lowStock?: boolean;
     page?: number;
@@ -290,15 +234,13 @@ export const adminService = {
     if (params?.page) qs.set("page", String(params.page));
     if (params?.limit) qs.set("limit", String(params.limit));
     const q = qs.toString() ? `?${qs}` : "";
-    const res = await api.get<InventoryItem[] | { variants: InventoryItem[]; total: number }>(
-      `/admin/inventory${q}`
-    );
-    return Array.isArray(res) ? res : (res?.variants ?? []);
+    const res = await apiList<InventoryItem>(`/admin/inventory${q}`);
+    return res.items;
   },
 
-  /** PATCH /admin/inventory/:variantId */
-  updateStock(variantId: string, payload: UpdateInventoryPayload): Promise<InventoryItem> {
-    return api.patch<InventoryItem>(`/admin/inventory/${variantId}`, payload);
+  /** PATCH /admin/inventory/:productId */
+  updateStock(productId: string, payload: UpdateInventoryPayload): Promise<void> {
+    return api.patch<void>(`/admin/inventory/${encodeURIComponent(productId)}`, payload);
   },
 
   // ── Device brands ──────────────────────────────────────────────────────────

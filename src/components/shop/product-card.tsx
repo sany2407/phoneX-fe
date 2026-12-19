@@ -16,7 +16,7 @@ export function ProductCard({
 }) {
   const photo = primaryImage(product);
   const { price, original, discountPct } = priceView(product);
-  const categoryName = product.category?.name;
+  const categoryName = product.categories?.[0]?.name;
 
   return (
     <article className={cn("group relative", className)}>
@@ -120,6 +120,7 @@ export function ProductCard({
       {/* Wishlist — sibling of link so it intercepts the click */}
       <WishlistButton
         slug={product.slug}
+        productId={product.id}
         name={product.name}
         className="absolute right-3 top-3 z-10"
       />

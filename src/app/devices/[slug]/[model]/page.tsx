@@ -5,7 +5,8 @@ import { ChevronRight } from "lucide-react";
 import { DeviceCard } from "@/components/device/device-card";
 import { DeviceProduct, type DeviceSkinOption } from "@/components/device/device-product";
 import { devicesService } from "@/lib/services/devices.service";
-import { variantsService } from "@/lib/services/variants.service";
+import { productsService } from "@/lib/services/products.service";
+import { priceView, inStock } from "@/lib/product-utils";
 
 type Props = { params: Promise<{ slug: string; model: string }> };
 
@@ -29,11 +30,11 @@ export const revalidate = 600;
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug, model: modelSlug } = await params;
   try {
-    const { model, variants } = await variantsService.getSkinsForModel(slug, modelSlug);
+    const { model, products } = await productsService.getByModel(slug, modelSlug);
     const brandName = model.brand?.name ?? slug;
     return {
-      title: `${model.name} Skins & Wraps — ${variants.length} Options`,
-      description: `${variants.length} precision-cut skins and wraps for ${brandName} ${model.name}. Free shipping over ₹499.`,
+      title: `${model.name} Skins & Wraps — ${products.length} Options`,
+      description: `${products.length} precision-cut skins and wraps for ${brandName} ${model.name}. Free shipping over ₹499.`,
       alternates: { canonical: `/devices/${slug}/${modelSlug}` },
       openGraph: { title: `${model.name} Skins & Wraps | phoneX` },
     };
@@ -46,34 +47,35 @@ export default async function DeviceModelPage({ params }: Props) {
   const { slug, model: modelSlug } = await params;
   let data;
   try {
-    data = await variantsService.getSkinsForModel(slug, modelSlug);
+    data = await productsService.getByModel(slug, modelSlug);
   } catch {
     notFound();
   }
-  const { model, variants } = data;
+  const { model, products } = data;
   const brand = model.brand;
   if (!brand) notFound();
 
-  const skins: DeviceSkinOption[] = variants
-    .map((v) => {
-      const price = Number(v.price);
-      const compare = v.comparePrice != null ? Number(v.comparePrice) : NaN;
-      // Prefer this variant's own phone mockups, then the product's flat artwork.
-      const images = [...(v.images ?? []), ...(v.product?.images ?? [])].filter(Boolean);
+  const skins: DeviceSkinOption[] = products
+    .map((p) => {
+      const { price, original } = priceView(p);
+      const categories = (p.categories ?? []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+      }));
       return {
-        variantId: v.id,
-        productId: v.product?.id ?? "",
-        productSlug: v.product?.slug ?? "",
-        name: v.product?.name ?? v.sku,
-        images: [...new Set(images)],
-        price: Number.isFinite(price) ? price : 0,
-        original: Number.isFinite(compare) && compare > price ? compare : undefined,
-        inStock: v.stock > 0,
-        material: v.product?.material ?? "",
-        finish: v.product?.finish ?? "",
-        rating: v.product?.rating ?? 0,
-        reviewCount: v.product?.reviewCount ?? 0,
-        category: v.product?.category ?? null,
+        productId: p.id,
+        productSlug: p.slug,
+        name: p.name,
+        images: [...new Set((p.images ?? []).filter(Boolean))],
+        price: price ?? 0,
+        original,
+        inStock: inStock(p),
+        material: p.material ?? "",
+        finish: p.finish ?? "",
+        rating: p.rating ?? 0,
+        reviewCount: p.reviewCount ?? 0,
+        categories,
       };
     })
     .filter((s) => s.productId);

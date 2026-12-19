@@ -35,11 +35,11 @@ import { cn, formatINR } from "@/lib/utils";
 export type SkinCategory = { id: string; name: string; slug: string };
 
 export type DeviceSkinOption = {
-  variantId: string;
+  /** Product id — one design = one product. */
   productId: string;
   productSlug: string;
   name: string;
-  /** Every image we have for this skin — the mockup for this device first. */
+  /** Every image we have for this skin. */
   images: string[];
   price: number;
   original?: number;
@@ -48,7 +48,8 @@ export type DeviceSkinOption = {
   finish: string;
   rating: number;
   reviewCount: number;
-  category: SkinCategory | null;
+  /** Every design category this product is mapped to. */
+  categories: SkinCategory[];
 };
 
 type Collection = {
@@ -60,11 +61,11 @@ type Collection = {
 };
 
 /**
- * Browse tabs — Variants lists every skin for the model, By Category groups
- * the same skins under their real category.
+ * Browse tabs — All skins lists every product cut for the model, By Category
+ * groups the same products under their real categories.
  */
 const TABS = [
-  { id: "variants", label: "Variants", icon: ShoppingBag },
+  { id: "all", label: "All skins", icon: ShoppingBag },
   { id: "category", label: "By Category", icon: Tag },
 ] as const;
 
@@ -200,27 +201,28 @@ export function DeviceProduct({
   const router = useRouter();
   const add = useCart((s) => s.add);
 
-  const [selectedId, setSelectedId] = useState(skins[0]?.variantId ?? "");
+  const [selectedId, setSelectedId] = useState(skins[0]?.productId ?? "");
   const [qty, setQty] = useState(1);
   const [tab, setTab] = useState<TabId>("category");
 
-  const selected = skins.find((s) => s.variantId === selectedId) ?? skins[0];
+  const selected = skins.find((s) => s.productId === selectedId) ?? skins[0];
 
   // Real categories: the design categories present among this model's skins.
   const categories = useMemo<Collection[]>(() => {
     const map = new Map<string, Collection>();
-    for (const s of skins) {
-      const id = s.category?.id ?? "__other";
-      if (!map.has(id)) {
-        map.set(id, {
-          id,
-          name: s.category?.name ?? "Other",
-          slug: s.category?.slug ?? "",
-          image: s.images[0],
-          items: [],
-        });
+    const addTo = (key: string, name: string, slug: string, s: DeviceSkinOption) => {
+      if (!map.has(key)) {
+        map.set(key, { id: key, name, slug, image: s.images[0], items: [] });
       }
-      map.get(id)!.items.push(s);
+      map.get(key)!.items.push(s);
+    };
+    for (const s of skins) {
+      const cats = s.categories.length > 0 ? s.categories : [];
+      if (cats.length === 0) {
+        addTo("__other", "Other", "", s);
+        continue;
+      }
+      for (const c of cats) addTo(c.id, c.name, c.slug, s);
     }
     return [...map.values()];
   }, [skins]);
@@ -232,14 +234,14 @@ export function DeviceProduct({
       ? Math.round((1 - selected.price / selected.original) * 100)
       : null;
 
-  const selectSkin = (variantId: string) => {
-    setSelectedId(variantId);
+  const selectSkin = (productId: string) => {
+    setSelectedId(productId);
   };
 
   const addToCart = () => {
     if (!selected) return;
     add({
-      key: `skin:${selected.variantId}`,
+      key: `skin:${selected.productId}`,
       kind: "skin",
       title: selected.name,
       subtitle: modelName,
@@ -248,7 +250,7 @@ export function DeviceProduct({
       unitPrice: selected.price,
       qty,
       thumb: selected.images[0],
-      refId: selected.variantId,
+      refId: selected.productId,
     });
     toast.success("Added to cart", {
       description: `${selected.name} · ${modelName}`,
@@ -287,6 +289,7 @@ export function DeviceProduct({
           {selected && (
             <WishlistButton
               slug={selected.productSlug}
+              productId={selected.productId}
               name={selected.name}
               className="absolute right-4 top-4"
             />
@@ -385,7 +388,7 @@ export function DeviceProduct({
             </div>
 
             <div className="mt-6">
-              {tab === "variants" && (
+              {tab === "all" && (
                 <div>
                   <h2 className="font-heading text-lg font-bold tracking-tight">
                     All skins ({skins.length})
@@ -393,10 +396,10 @@ export function DeviceProduct({
                   <ScrollRow label="All skins" className="mt-3">
                     {skins.map((s) => (
                       <SkinCard
-                        key={s.variantId}
+                        key={s.productId}
                         skin={s}
-                        active={s.variantId === selected?.variantId}
-                        onSelect={() => selectSkin(s.variantId)}
+                        active={s.productId === selected?.productId}
+                        onSelect={() => selectSkin(s.productId)}
                       />
                     ))}
                   </ScrollRow>
@@ -426,10 +429,10 @@ export function DeviceProduct({
                       <ScrollRow label={c.name} className="mt-2.5">
                         {c.items.map((s) => (
                           <SkinCard
-                            key={s.variantId}
+                            key={`${c.id}:${s.productId}`}
                             skin={s}
-                            active={s.variantId === selected?.variantId}
-                            onSelect={() => selectSkin(s.variantId)}
+                            active={s.productId === selected?.productId}
+                            onSelect={() => selectSkin(s.productId)}
                           />
                         ))}
                       </ScrollRow>
@@ -511,16 +514,21 @@ export function DeviceProduct({
               </span>
             </AccordionTrigger>
             <AccordionContent className="text-sm text-muted-foreground">
-              {selected?.category ? (
+              {selected && selected.categories.length > 0 ? (
                 <span>
                   This skin belongs to:{" "}
-                  <Link
-                    href={`/designs/${selected.category.slug}`}
-                    className="font-medium text-foreground"
-                  >
-                    {selected.category.name}
-                  </Link>
-                  {" › "}
+                  {selected.categories.map((cat, i) => (
+                    <span key={cat.id}>
+                      {i > 0 && ", "}
+                      <Link
+                        href={`/designs/${cat.slug}`}
+                        className="font-medium text-foreground"
+                      >
+                        {cat.name}
+                      </Link>
+                    </span>
+                  ))}
+                  {" · "}
                   <span className="font-medium text-foreground">
                     {finishLabel(selected.finish)}
                   </span>

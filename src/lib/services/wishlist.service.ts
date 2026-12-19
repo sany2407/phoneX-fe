@@ -7,13 +7,13 @@ export const wishlistService = {
     return api.get<ApiWishlist>("/wishlist");
   },
 
-  /** POST /wishlist/:variantId */
-  add(variantId: string): Promise<void> {
-    return api.post<void>(`/wishlist/${variantId}`);
+  /** POST /wishlist/:productId */
+  add(productId: string): Promise<void> {
+    return api.post<void>(`/wishlist/${encodeURIComponent(productId)}`);
   },
 
-  /** DELETE /wishlist/:variantId */
-  remove(variantId: string): Promise<void> {
-    return api.delete<void>(`/wishlist/${variantId}`);
+  /** DELETE /wishlist/:productId */
+  remove(productId: string): Promise<void> {
+    return api.delete<void>(`/wishlist/${encodeURIComponent(productId)}`);
   },
 };

@@ -78,7 +78,7 @@ export function ProductReviews({ productId }: { productId: string }) {
           res.items.filter(
             (o) =>
               o.status === "DELIVERED" &&
-              o.items.some((it) => it.variant?.productId === productId)
+              o.items.some((it) => it.productId === productId)
           )
         );
       })

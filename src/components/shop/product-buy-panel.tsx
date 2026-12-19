@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   MinusIcon as Minus,
@@ -11,60 +11,41 @@ import {
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { WishlistButton } from "@/components/shop/wishlist-button";
 import { useCart } from "@/lib/stores/cart-store";
-import { useProductSelection } from "@/lib/stores/product-selection-store";
 import { toast } from "sonner";
-import type { ApiProduct, ApiVariant } from "@/lib/api-types";
-import { primaryImage } from "@/lib/product-utils";
+import type { ApiProduct } from "@/lib/api-types";
+import { inStock as hasStock, priceView, primaryImage } from "@/lib/product-utils";
 import { formatINR } from "@/lib/utils";
 
 export function ProductBuyPanel({ product }: { product: ApiProduct }) {
   const router = useRouter();
   const add = useCart((s) => s.add);
-  const selectVariant = useProductSelection((s) => s.select);
-
-  const variants = useMemo(
-    () => (product.variants ?? []).filter((v) => v.isActive),
-    [product]
-  );
-  const [variantId, setVariantId] = useState(variants[0]?.id ?? "");
   const [qty, setQty] = useState(1);
 
-  const variant: ApiVariant | undefined =
-    variants.find((v) => v.id === variantId) ?? variants[0];
-
-  const price = variant ? Number(variant.price) : NaN;
-  const compare =
-    variant?.comparePrice != null ? Number(variant.comparePrice) : NaN;
-  const original = Number.isFinite(compare) && compare > price ? compare : undefined;
-  const inStock = (variant?.stock ?? 0) > 0;
-  const modelName = variant?.deviceModel
-    ? `${variant.deviceModel.brand?.name ?? ""} ${variant.deviceModel.name}`.trim()
+  const { price, original } = priceView(product);
+  const available = hasStock(product);
+  const model = product.deviceModel;
+  const modelName = model
+    ? `${model.brand?.name ?? ""} ${model.name}`.trim()
     : "";
 
   const addToCart = () => {
-    if (!variant || !Number.isFinite(price)) return;
+    if (price == null) return;
     add({
-      key: `skin:${variant.id}`,
+      key: `skin:${product.id}`,
       kind: "skin",
       title: product.name,
       subtitle: modelName,
-      deviceId: variant.deviceModelId,
+      deviceId: product.deviceModelId,
       deviceName: modelName,
       unitPrice: price,
-      thumb: variant.images?.[0] ?? primaryImage(product),
-      refId: variant.id,
+      qty,
+      thumb: primaryImage(product),
+      refId: product.id,
     });
     toast.success("Added to cart", {
-      description: `${product.name} · ${modelName}`,
+      description: modelName ? `${product.name} · ${modelName}` : product.name,
     });
   };
 
@@ -73,58 +54,19 @@ export function ProductBuyPanel({ product }: { product: ApiProduct }) {
     router.push("/checkout");
   };
 
-  if (variants.length === 0) {
-    return (
-      <p className="rounded-lg bg-secondary px-4 py-3 text-sm text-muted-foreground">
-        This design isn&apos;t cut for any device yet — check back soon or
-        create a custom version in the studio.
-      </p>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      {/* Variant selector */}
-      <fieldset>
-        <legend className="text-sm font-semibold">
-          Select your device{" "}
-          <span className="text-muted-foreground font-normal">
-            — {variants.length} cut{variants.length === 1 ? "" : "s"} available
-          </span>
-        </legend>
-        <Select
-          value={variant?.id}
-          onValueChange={(v) => {
-            setVariantId(v);
-            selectVariant(product.id, v);
-            const m = variants.find((x) => x.id === v);
-            if (m) toast.message("Device updated", { description: "Price and fit follow this cut." });
-          }}
-        >
-          <SelectTrigger className="mt-3 h-12 w-full text-[15px]" aria-label="Device model">
-            <SelectValue placeholder="Choose model" />
-          </SelectTrigger>
-          <SelectContent>
-            {variants.map((v) => {
-              const label = v.deviceModel
-                ? `${v.deviceModel.brand?.name ?? ""} ${v.deviceModel.name}`.trim()
-                : v.sku;
-              return (
-                <SelectItem key={v.id} value={v.id}>
-                  {label} — {formatINR(Number(v.price))}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-        {variant && (
-          <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground" aria-live="polite">
-            <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-            Precision cut
-            {modelName ? ` for ${modelName}` : ""} — camera &amp; port cutouts included.
-          </p>
-        )}
-      </fieldset>
+      {/* Device fit */}
+      <div className="rounded-xl border bg-muted/30 px-4 py-3">
+        <p className="text-sm font-semibold">
+          {modelName ? `Cut for ${modelName}` : "Universal cut"}
+        </p>
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+          <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+          Precision cut{modelName ? ` for ${modelName}` : ""} — camera &amp;
+          port cutouts included.
+        </p>
+      </div>
 
       <hr className="border-border" />
 
@@ -149,7 +91,7 @@ export function ProductBuyPanel({ product }: { product: ApiProduct }) {
             <Plus className="size-4" />
           </button>
         </div>
-        {Number.isFinite(price) && (
+        {price != null && (
           <p className="ml-auto text-right">
             <span className="block text-price-point">{formatINR(price * qty)}</span>
             {original && (
@@ -160,7 +102,7 @@ export function ProductBuyPanel({ product }: { product: ApiProduct }) {
       </div>
 
       <div className="grid grid-cols-[1fr_auto] gap-3 sm:grid-cols-2">
-        <Button size="lg" className="h-12 text-base" onClick={addToCart} disabled={!inStock}>
+        <Button size="lg" className="h-12 text-base" onClick={addToCart} disabled={!available}>
           <ShoppingBag /> Add to Cart
         </Button>
         <Button
@@ -168,14 +110,19 @@ export function ProductBuyPanel({ product }: { product: ApiProduct }) {
           variant="outline"
           className="h-12 text-base"
           onClick={buyNow}
-          disabled={!inStock}
+          disabled={!available}
         >
           <Zap /> Buy Now
         </Button>
-        <WishlistButton slug={product.slug} name={product.name} className="col-span-full size-12 w-full justify-self-stretch sm:hidden" />
+        <WishlistButton
+          slug={product.slug}
+          productId={product.id}
+          name={product.name}
+          className="col-span-full size-12 w-full justify-self-stretch sm:hidden"
+        />
       </div>
-      {!inStock && variant && (
-        <p className="text-sm text-destructive">Out of stock for this device right now.</p>
+      {!available && (
+        <p className="text-sm text-destructive">Out of stock right now.</p>
       )}
 
       <ul className="space-y-2.5 text-sm text-muted-foreground">

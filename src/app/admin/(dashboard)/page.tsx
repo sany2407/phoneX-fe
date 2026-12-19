@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { adminService } from "@/lib/services/admin.service";
 import type {
+  ApiOrder,
   DashboardStats,
   OrderStatusBreakdown,
   SalesDataPoint,
@@ -321,13 +322,13 @@ function TopProductsTable({
                 {i + 1}
               </span>
               <span className="min-w-0 flex-1 truncate font-medium">
-                {p.productName}
+                {p.product?.name ?? p.productId.slice(0, 8)}
               </span>
               <span className="tabular-nums text-muted-foreground">
                 {p.totalSold} sold
               </span>
               <span className="tabular-nums font-semibold">
-                {formatINR(p.revenue)}
+                {formatINR(p.totalSold * Number(p.product?.price ?? 0))}
               </span>
             </li>
           ))}
@@ -356,7 +357,7 @@ function RecentOrdersTable({
   orders,
   loading,
 }: {
-  orders: DashboardStats["recentOrders"];
+  orders: ApiOrder[];
   loading: boolean;
 }) {
   return (
@@ -419,7 +420,8 @@ function RecentOrdersTable({
                       {formatDate(new Date(o.createdAt).getTime())}
                     </td>
                     <td className="px-5 py-3 text-muted-foreground">
-                      {o.items.length} item{o.items.length !== 1 ? "s" : ""}
+                      {(o.items?.length ?? o._count?.items ?? 0)} item
+                      {(o.items?.length ?? o._count?.items ?? 0) !== 1 ? "s" : ""}
                     </td>
                     <td className="px-5 py-3 text-right font-semibold tabular-nums">
                       {formatINR(o.total)}
@@ -450,20 +452,20 @@ function RecentOrdersTable({
 // ---------------------------------------------------------------------------
 
 function LowStockStrip({
-  variants,
+  count,
   loading,
 }: {
-  variants: DashboardStats["lowStockVariants"];
+  count: number;
   loading: boolean;
 }) {
   if (loading) return <Skeleton className="h-14 w-full rounded-xl" />;
-  if (!variants.length) return null;
+  if (!count) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-800 dark:bg-amber-950/20">
       <Package className="size-4 shrink-0 text-amber-600" />
       <span className="font-semibold text-amber-800 dark:text-amber-400">
-        {variants.length} variant{variants.length !== 1 ? "s" : ""} low on stock
+        {count} product{count !== 1 ? "s" : ""} low on stock
       </span>
       <Link
         href="/admin/inventory"
@@ -484,6 +486,7 @@ export default function AdminDashboardPage() {
   const [statusData, setStatus] = useState<OrderStatusBreakdown[]>([]);
   const [salesData, setSales]   = useState<SalesDataPoint[]>([]);
   const [topProducts, setTop]   = useState<TopProduct[]>([]);
+  const [recentOrders, setRecent] = useState<ApiOrder[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState<string | null>(null);
 
@@ -494,17 +497,19 @@ export default function AdminDashboardPage() {
       setLoading(true);
       setError(null);
       try {
-        const [dashboard, status, sales, top] = await Promise.all([
+        const [dashboard, status, sales, top, recent] = await Promise.all([
           adminService.getDashboard(),
           adminService.getOrderAnalytics(),
           adminService.getSalesAnalytics(),
           adminService.getTopProducts(),
+          adminService.getOrders({ limit: 5 }),
         ]);
         if (cancelled) return;
         setStats(dashboard);
         setStatus(status);
         setSales(sales);
         setTop(top);
+        setRecent(recent.items ?? []);
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -548,7 +553,7 @@ export default function AdminDashboardPage() {
 
       {/* Low stock alert */}
       <LowStockStrip
-        variants={stats?.lowStockVariants ?? []}
+        count={stats?.lowStockProducts ?? 0}
         loading={loading}
       />
 
@@ -557,6 +562,7 @@ export default function AdminDashboardPage() {
         <StatCard
           label="Total revenue"
           value={stats ? formatINR(stats.totalRevenue ?? 0) : "—"}
+          sub={stats ? `${formatINR(stats.todayRevenue ?? 0)} today` : undefined}
           icon={DollarSign}
           trend="up"
           loading={loading}
@@ -564,7 +570,9 @@ export default function AdminDashboardPage() {
         <StatCard
           label="Total orders"
           value={stats ? (stats.totalOrders ?? 0).toLocaleString() : "—"}
+          sub={stats ? `${stats.todayOrders ?? 0} placed today` : undefined}
           icon={ShoppingCart}
+          trend="neutral"
           loading={loading}
         />
         <StatCard
@@ -574,9 +582,11 @@ export default function AdminDashboardPage() {
           loading={loading}
         />
         <StatCard
-          label="Products"
-          value={stats ? (stats.totalProducts ?? 0).toLocaleString() : "—"}
+          label="Pending orders"
+          value={stats ? (stats.pendingOrders ?? 0).toLocaleString() : "—"}
+          sub={stats?.lowStockProducts ? `${stats.lowStockProducts} low on stock` : undefined}
           icon={Package}
+          trend={stats?.lowStockProducts ? "down" : "neutral"}
           loading={loading}
         />
       </div>
@@ -592,7 +602,7 @@ export default function AdminDashboardPage() {
       {/* Tables row */}
       <div className="grid gap-6 lg:grid-cols-2">
         <RecentOrdersTable
-          orders={stats?.recentOrders ?? []}
+          orders={recentOrders}
           loading={loading}
         />
         <TopProductsTable data={topProducts} loading={loading} />

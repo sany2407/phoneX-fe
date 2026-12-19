@@ -51,8 +51,8 @@ export default function CustomOrdersPage() {
     return orders.filter((o) =>
       o.id.toLowerCase().includes(q) ||
       o.orderNumber?.toLowerCase().includes(q) ||
-      o.customer?.name?.toLowerCase().includes(q) ||
-      o.customer?.email?.toLowerCase().includes(q)
+      o.user?.name?.toLowerCase().includes(q) ||
+      o.user?.email?.toLowerCase().includes(q)
     );
   }, [orders, search]);
 
@@ -143,13 +143,13 @@ export default function CustomOrdersPage() {
                         </span>
                       </div>
                       <p className="mt-1 text-sm font-medium">
-                        {order.customer?.name ?? "Guest"}{" "}
+                        {order.user?.name ?? "Guest"}{" "}
                         <span className="font-normal text-muted-foreground">
-                          {order.customer?.email ? `· ${order.customer.email}` : ""}
+                          {order.user?.email ? `· ${order.user.email}` : ""}
                         </span>
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {customItems.length} custom item{customItems.length !== 1 ? "s" : ""} · {formatINR(order.total)}
+                        {customItems.length} custom item{customItems.length !== 1 ? "s" : ""} · {formatINR(Number(order.total) || 0)}
                       </p>
                     </div>
 
@@ -175,10 +175,11 @@ export default function CustomOrdersPage() {
                             />
                             <div className="p-3">
                               <p className="text-sm font-medium">
-                                {item.deviceModel?.brand?.name} {item.deviceModel?.name ?? "Unknown model"}
+                                {item.product?.deviceModel?.brand?.name ?? "Device"}{" "}
+                                {item.product?.deviceModel?.name ?? "Unknown model"}
                               </p>
                               <p className="mt-0.5 text-xs text-muted-foreground">
-                                Qty: {item.quantity} · {formatINR(item.price)} each
+                                Qty: {item.quantity} · {formatINR(Number(item.unitPrice) || 0)} each
                               </p>
                               <div className="mt-2.5 flex gap-2">
                                 <Button

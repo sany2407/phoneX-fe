@@ -1,9 +1,7 @@
+"use client";
+
 import { api } from "@/lib/api-client";
-import type {
-  ApiCart,
-  AddToCartPayload,
-  UpdateCartItemPayload,
-} from "@/lib/api-types";
+import type { ApiCart, ApiCartItem } from "@/lib/api-types";
 
 export const cartService = {
   /** GET /cart */
@@ -11,19 +9,19 @@ export const cartService = {
     return api.get<ApiCart>("/cart");
   },
 
-  /** POST /cart/items */
-  addItem(payload: AddToCartPayload): Promise<ApiCart> {
-    return api.post<ApiCart>("/cart/items", payload);
+  /** POST /cart/items — returns the created/updated cart item */
+  addItem(payload: AddToCartPayload): Promise<ApiCartItem> {
+    return api.post<ApiCartItem>("/cart/items", payload);
   },
 
   /** PUT /cart/items/:itemId */
-  updateItem(itemId: string, payload: UpdateCartItemPayload): Promise<ApiCart> {
-    return api.put<ApiCart>(`/cart/items/${itemId}`, payload);
+  updateItem(itemId: string, payload: UpdateCartItemPayload): Promise<ApiCartItem> {
+    return api.put<ApiCartItem>(`/cart/items/${itemId}`, payload);
   },
 
   /** DELETE /cart/items/:itemId */
-  removeItem(itemId: string): Promise<ApiCart> {
-    return api.delete<ApiCart>(`/cart/items/${itemId}`);
+  removeItem(itemId: string): Promise<void> {
+    return api.delete<void>(`/cart/items/${itemId}`);
   },
 
   /** DELETE /cart */
@@ -31,3 +29,5 @@ export const cartService = {
     return api.delete<void>("/cart");
   },
 };
+
+import type { AddToCartPayload, UpdateCartItemPayload } from "@/lib/api-types";

@@ -1,7 +1,7 @@
 import { api } from "@/lib/api-client";
 import type {
+  ApiDeviceModel,
   ApiProduct,
-  ApiVariant,
   PaginatedResponse,
   ProductListParams,
 } from "@/lib/api-types";
@@ -94,12 +94,17 @@ export const productsService = {
     return api.get<ApiProduct>(`/products/${slug}`, { public: true });
   },
 
-  /** GET /variants/by-product/:productId */
-  async getVariants(productId: string): Promise<ApiVariant[]> {
-    const res = await api.get<ApiVariant[] | { variants: ApiVariant[] }>(
-      `/variants/by-product/${productId}`,
+  /**
+   * GET /products/by-model/:brandSlug/:modelSlug
+   * Returns the device model plus every active product cut for it.
+   */
+  getByModel(
+    brandSlug: string,
+    modelSlug: string
+  ): Promise<{ model: ApiDeviceModel; products: ApiProduct[] }> {
+    return api.get<{ model: ApiDeviceModel; products: ApiProduct[] }>(
+      `/products/by-model/${encodeURIComponent(brandSlug)}/${encodeURIComponent(modelSlug)}`,
       { public: true }
     );
-    return Array.isArray(res) ? res : (res.variants ?? []);
   },
 };

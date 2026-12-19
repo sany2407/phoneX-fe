@@ -4,7 +4,6 @@ import type {
   ApiBrand,
   ApiDeviceModel,
   ApiDeviceType,
-  ApiVariant,
 } from "@/lib/api-types";
 
 export const devicesService = {
@@ -71,21 +70,6 @@ export const devicesService = {
         ...(opts?.revalidate != null ? { next: { revalidate: opts.revalidate } } : {}),
       }
     );
-  },
-
-  /**
-   * GET /variants/skins/:brandSlug/:modelSlug
-   * Skins for a model live under /variants, not /devices.
-   */
-  async getSkinsForModel(
-    brandSlug: string,
-    modelSlug: string
-  ): Promise<ApiVariant[]> {
-    const res = await api.get<ApiVariant[] | { variants: ApiVariant[] }>(
-      `/variants/skins/${brandSlug}/${modelSlug}`,
-      { public: true }
-    );
-    return Array.isArray(res) ? res : (res.variants ?? []);
   },
 
   /**

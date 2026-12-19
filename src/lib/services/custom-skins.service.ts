@@ -4,7 +4,7 @@
  * Covers both customer and admin flows:
  *
  * Customer:
- *   GET  /custom-skins/available-models   — phones with custom skin pricing
+ *   GET  /custom-skins/available-models   — device models with custom skin pricing
  *   POST /custom-skins/upload             — upload artwork → Cloudinary URL
  *   POST /custom-skins/add-to-cart        — add custom skin to cart
  *
@@ -13,20 +13,27 @@
  *   GET  /admin/custom-skins/orders       — orders containing custom skins
  */
 
-import { api, tokenStore } from "@/lib/api-client";
-
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
+import { api, apiList, apiUploadForm } from "@/lib/api-client";
+import type {
+  ApiBrand,
+  ApiCartItem,
+  ApiDeviceModel,
+  ApiDeviceType,
+} from "@/lib/api-types";
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
+/** A `CustomSkinPrice` row with its device model populated. */
 export interface CustomSkinModel {
   id: string;
-  name: string;
-  slug: string;
-  type: string;
-  brand: { id: string; name: string; slug: string };
-  customSkinPrice: number;
-  customSkinComparePrice?: number | null;
+  deviceModelId: string;
+  price: number | string;
+  comparePrice?: number | string | null;
+  isActive: boolean;
+  deviceModel: ApiDeviceModel & {
+    brand?: ApiBrand;
+    deviceType?: ApiDeviceType | null;
+  };
 }
 
 export interface CustomSkinUploadResponse {
@@ -40,17 +47,8 @@ export interface AddCustomSkinToCartPayload {
   quantity?: number;
 }
 
-export interface AddCustomSkinToCartResponse {
-  success: boolean;
-  message?: string;
-  cartItem?: {
-    id: string;
-    deviceModelId: string;
-    customImageUrl: string;
-    quantity: number;
-    price: number;
-  };
-}
+/** `POST /custom-skins/add-to-cart` returns the created cart item. */
+export type AddCustomSkinToCartResponse = ApiCartItem;
 
 export interface BulkSetPricePayload {
   deviceModelIds: string[];
@@ -58,28 +56,48 @@ export interface BulkSetPricePayload {
   comparePrice?: number;
 }
 
+/** Order row returned by `GET /admin/custom-skins/orders` (via apiList). */
+export interface CustomSkinOrderItem {
+  id: string;
+  productId: string;
+  quantity: number;
+  unitPrice: number | string;
+  totalPrice: number | string;
+  customImageUrl?: string | null;
+  isCustomSkin: boolean;
+  product?: {
+    id: string;
+    name: string;
+    slug: string;
+    images?: string[];
+    deviceModel?: {
+      id: string;
+      name: string;
+      brand?: { id: string; name: string; slug?: string } | null;
+      deviceType?: { id: string; name: string; slug: string } | null;
+    } | null;
+    categories?: { id: string; name: string; slug: string }[];
+  } | null;
+}
+
 export interface CustomSkinOrder {
   id: string;
-  orderNumber?: string;
+  orderNumber?: string | null;
   status: string;
   createdAt: string;
-  total: number;
-  customer?: { id: string; name: string; email: string };
-  items: {
-    id: string;
-    deviceModelId?: string;
-    deviceModel?: { id: string; name: string; brand?: { name: string } };
-    customImageUrl?: string;
-    quantity: number;
-    price: number;
-    isCustomSkin: boolean;
-  }[];
+  total: number | string;
+  subtotal?: number | string;
+  discount?: number | string;
+  shipping?: number | string;
+  tax?: number | string;
+  userId?: string;
+  user?: { id: string; name: string | null; email: string } | null;
+  items: CustomSkinOrderItem[];
 }
 
 // ─── service ─────────────────────────────────────────────────────────────────
 
 export const customSkinsService = {
-
   // ── Customer ───────────────────────────────────────────────────────────────
 
   /** GET /custom-skins/available-models */
@@ -91,30 +109,21 @@ export const customSkinsService = {
 
   /**
    * POST /custom-skins/upload — multipart/form-data, field: "image"
-   * Uses raw fetch (not api helper) so we can send FormData.
+   * Uses the shared multipart client so an expired access token is refreshed
+   * and the upload retried once.
    */
   async uploadImage(file: File): Promise<CustomSkinUploadResponse> {
     const form = new FormData();
     form.append("image", file);
 
-    const res = await fetch(`${BASE_URL}/custom-skins/upload`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${tokenStore.getAccess() ?? ""}`,
-      },
-      body: form,
-    });
+    const data = await apiUploadForm<{ url?: string; publicId?: string }>(
+      "/custom-skins/upload",
+      form
+    );
 
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(
-        (json.message as string) || `Upload failed (${res.status})`
-      );
-    }
-
-    const url: string = json.data?.url ?? json.url;
+    const url = data?.url;
     if (!url) throw new Error("Upload succeeded but no URL was returned.");
-    return { url, publicId: json.data?.publicId ?? json.publicId };
+    return { url, publicId: data?.publicId };
   },
 
   /** POST /custom-skins/add-to-cart */
@@ -130,15 +139,16 @@ export const customSkinsService = {
   // ── Admin ──────────────────────────────────────────────────────────────────
 
   /** POST /admin/custom-skins/prices/bulk */
-  bulkSetPrices(payload: BulkSetPricePayload): Promise<{ updated: number }> {
-    return api.post<{ updated: number }>(
+  bulkSetPrices(payload: BulkSetPricePayload): Promise<CustomSkinModel[]> {
+    return api.post<CustomSkinModel[]>(
       "/admin/custom-skins/prices/bulk",
       payload
     );
   },
 
-  /** GET /admin/custom-skins/orders */
-  getCustomOrders(): Promise<CustomSkinOrder[]> {
-    return api.get<CustomSkinOrder[]>("/admin/custom-skins/orders");
+  /** GET /admin/custom-skins/orders — `{ data: orders[], pagination }` */
+  async getCustomOrders(): Promise<CustomSkinOrder[]> {
+    const res = await apiList<CustomSkinOrder>("/admin/custom-skins/orders");
+    return res.items;
   },
 };

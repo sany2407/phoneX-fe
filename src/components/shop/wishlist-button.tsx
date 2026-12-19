@@ -8,10 +8,13 @@ import { cn } from "@/lib/utils";
 export function WishlistButton({
   slug,
   name,
+  productId,
   className,
 }: {
   slug: string;
   name: string;
+  /** Server product id — lets authenticated toggles skip slug resolution. */
+  productId?: string;
   className?: string;
 }) {
   const active = useWishlist((s) => s.slugs.includes(slug));
@@ -32,7 +35,7 @@ export function WishlistButton({
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        toggle(slug);
+        toggle(slug, productId);
         toast.success(
           active ? `${name} removed from wishlist` : `${name} saved to wishlist`
         );

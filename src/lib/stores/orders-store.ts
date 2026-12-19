@@ -25,37 +25,52 @@ const STATUS_MAP: Record<ApiOrderStatus, OrderStatus> = {
 
 export function toFrontendOrder(apiOrder: ApiOrder): Order {
   const status = STATUS_MAP[apiOrder.status] ?? "Pending";
-  const addr = apiOrder.shippingAddress;
+  // Order responses include the address as `address`; some older shapes use
+  // `shippingAddress`. Support both so a missing relation never crashes.
+  const addr = apiOrder.shippingAddress ?? apiOrder.address;
+  const fallbackCustomer = apiOrder.user;
 
   return {
     id: apiOrder.id,
     createdAt: new Date(apiOrder.createdAt).getTime(),
-    items: apiOrder.items.map((item) => ({
-      title: item.variant.product.name,
-      subtitle: item.variant.deviceModel.name,
-      deviceName: item.variant.deviceModel.name,
-      unitPrice: item.unitPrice,
-      qty: item.quantity,
-      thumb: primaryImage(item.variant.product),
-    })),
-    subtotal: apiOrder.subtotal,
-    discount: apiOrder.discount,
-    shipping: apiOrder.shipping,
-    total: apiOrder.total,
+    items: (apiOrder.items ?? []).map((item) => {
+      const product = item.product;
+      const deviceModel = product?.deviceModel;
+      const isCustom = Boolean(item.isCustomSkin || item.customImageUrl);
+      const modelName = deviceModel
+        ? `${deviceModel.brand?.name ?? ""} ${deviceModel.name}`.trim()
+        : "";
+      return {
+        title: isCustom ? product?.name || "Custom skin" : product?.name ?? "Skin",
+        subtitle: deviceModel?.name ?? "",
+        deviceName: modelName,
+        unitPrice: Number(item.unitPrice) || 0,
+        qty: item.quantity,
+        thumb: isCustom
+          ? item.customImageUrl ?? (product ? primaryImage(product) : undefined)
+          : product
+            ? primaryImage(product)
+            : undefined,
+      };
+    }),
+    subtotal: Number(apiOrder.subtotal) || 0,
+    discount: Number(apiOrder.discount) || 0,
+    shipping: Number(apiOrder.shipping) || 0,
+    total: Number(apiOrder.total) || 0,
     couponCode: apiOrder.couponCode,
     status,
-    history: apiOrder.statusHistory.map((h) => ({
+    history: (apiOrder.statusHistory ?? []).map((h) => ({
       status: STATUS_MAP[h.status] ?? "Pending",
       at: new Date(h.createdAt).getTime(),
     })),
     customer: {
-      name: addr.name,
-      email: apiOrder.userId, // email not in shipping addr; use userId as fallback
-      phone: addr.phone,
-      line1: [addr.line1, addr.line2].filter(Boolean).join(", "),
-      city: addr.city,
-      state: addr.state,
-      postalCode: addr.postalCode,
+      name: addr?.name ?? fallbackCustomer?.name ?? "",
+      email: fallbackCustomer?.email ?? "",
+      phone: addr?.phone ?? fallbackCustomer?.phone ?? "",
+      line1: [addr?.line1, addr?.line2].filter(Boolean).join(", "),
+      city: addr?.city ?? "",
+      state: addr?.state ?? "",
+      postalCode: addr?.postalCode ?? "",
     },
   };
 }

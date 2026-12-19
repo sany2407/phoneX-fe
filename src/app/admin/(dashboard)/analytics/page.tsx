@@ -71,8 +71,8 @@ function SalesChart({ data, loading }: { data: SalesDataPoint[]; loading: boolea
 // ─── Customer signups chart ───────────────────────────────────────────────────
 
 function CustomerChart({ data, loading }: { data: CustomerSignupDataPoint[]; loading: boolean }) {
-  const max = data.length ? Math.max(...data.map((d) => d.count), 1) : 1;
-  const total = data.reduce((s, d) => s + d.count, 0);
+  const max = data.length ? Math.max(...data.map((d) => d.newCustomers), 1) : 1;
+  const total = data.reduce((s, d) => s + d.newCustomers, 0);
 
   return (
     <Card className="gap-0 p-5 text-base">
@@ -94,14 +94,14 @@ function CustomerChart({ data, loading }: { data: CustomerSignupDataPoint[]; loa
       ) : (
         <div className="flex h-32 items-end gap-1 mt-4" role="img" aria-label="Daily signups bar chart">
           {data.map((d) => {
-            const pct = Math.max(4, (d.count / max) * 100);
+            const pct = Math.max(4, (d.newCustomers / max) * 100);
             const label = new Date(d.date).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
             return (
               <div key={d.date} className="group relative flex flex-1 flex-col items-center justify-end">
                 <div className="w-full rounded-t-sm bg-violet-400/70 transition-all duration-300 group-hover:bg-violet-500" style={{ height: `${pct}%` }} />
                 <div className="pointer-events-none absolute bottom-full mb-1.5 hidden rounded-md border bg-popover px-2 py-1 text-xs shadow-pop group-hover:block z-10 whitespace-nowrap">
                   <p className="font-medium">{label}</p>
-                  <p className="text-muted-foreground">{d.count} signups</p>
+                  <p className="text-muted-foreground">{d.newCustomers} signups</p>
                 </div>
               </div>
             );
@@ -136,9 +136,13 @@ function TopProductsCard({ data, loading }: { data: TopProduct[]; loading: boole
           {data.map((p, i) => (
             <li key={p.productId} className="flex items-center gap-3 px-5 py-3 text-sm even:bg-muted/30">
               <span className="w-5 shrink-0 text-center text-xs font-bold text-muted-foreground">{i + 1}</span>
-              <span className="min-w-0 flex-1 truncate font-medium">{p.productName}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {p.product?.name ?? p.productId.slice(0, 8)}
+              </span>
               <span className="tabular-nums text-muted-foreground text-xs">{p.totalSold} sold</span>
-              <span className="tabular-nums font-semibold">{formatINR(p.revenue)}</span>
+              <span className="tabular-nums font-semibold">
+                {formatINR(p.totalSold * Number(p.product?.price ?? 0))}
+              </span>
             </li>
           ))}
         </ul>

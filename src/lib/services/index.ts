@@ -2,7 +2,6 @@ export { authService } from "./auth.service";
 export { devicesService } from "./devices.service";
 export { categoriesService } from "./categories.service";
 export { productsService } from "./products.service";
-export { variantsService } from "./variants.service";
 export { cartService } from "./cart.service";
 export { wishlistService } from "./wishlist.service";
 export { addressesService } from "./addresses.service";

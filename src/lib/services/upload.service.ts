@@ -14,7 +14,6 @@ import { apiUploadForm } from "@/lib/api-client";
 
 export type UploadFolder =
   | "products"
-  | "variants"
   | "categories"
   | "brands"
   | "models";

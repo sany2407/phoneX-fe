@@ -18,7 +18,7 @@ import { ProductBuyPanel } from "@/components/shop/product-buy-panel";
 import { ProductGrid } from "@/components/shop/product-grid";
 import { ProductReviews } from "@/components/shop/product-reviews";
 import { productsService } from "@/lib/services/products.service";
-import { priceView } from "@/lib/product-utils";
+import { priceView, inStock as hasStock } from "@/lib/product-utils";
 import type { ApiProduct } from "@/lib/api-types";
 import { formatINR } from "@/lib/utils";
 
@@ -42,9 +42,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const finishWords = [product.material?.replace("-", " "), product.finish]
       .filter(Boolean)
       .join(", ");
+    const categoryWords = (product.categories ?? [])
+      .map((c) => c.name?.toLowerCase())
+      .filter(Boolean)
+      .join(" ");
+    const modelLabel = product.deviceModel
+      ? `${product.deviceModel.brand?.name ?? ""} ${product.deviceModel.name}`.trim()
+      : "";
     return {
       title: price != null ? `${title} · ${formatINR(price)}` : title,
-      description: `${product.name} ${product.category?.name?.toLowerCase() ?? ""} skin for phones & laptops.${finishWords ? ` ${finishWords} finish.` : ""} Precision cut with camera and port cutouts.`,
+      description: `${product.name} ${categoryWords} skin${modelLabel ? ` for ${modelLabel}` : " for phones & laptops"}.${finishWords ? ` ${finishWords} finish.` : ""} Precision cut with camera and port cutouts.`,
       alternates: { canonical: `/products/${slug}` },
       openGraph: { title, type: "website" },
     };
@@ -63,15 +70,13 @@ export default async function ProductPage({ params }: Props) {
   }
 
   const { discountPct } = priceView(product);
-  const inStock = (product.variants ?? []).some((v) => v.isActive && v.stock > 0);
+  const inStock = hasStock(product);
+  const primaryCategory = product.categories?.[0];
 
-  // Compatible devices come straight from the variants
+  // Compatible device — one design = one product, cut for a single model.
   const compat: { key: string; brandSlug?: string; brandName?: string; modelSlug: string; modelName: string }[] = [];
-  const seen = new Set<string>();
-  for (const v of product.variants ?? []) {
-    const dm = v.deviceModel;
-    if (!dm || seen.has(dm.id)) continue;
-    seen.add(dm.id);
+  const dm = product.deviceModel;
+  if (dm) {
     compat.push({
       key: dm.id,
       brandSlug: dm.brand?.slug,
@@ -81,13 +86,15 @@ export default async function ProductPage({ params }: Props) {
     });
   }
 
-  // Similar: same live category, excluding self
+  // Similar: same live category (first mapped), excluding self
   let similar: ApiProduct[] = [];
-  try {
-    const res = await productsService.list({ categoryId: product.categoryId, limit: 9 });
-    similar = res.items.filter((p) => p.id !== product.id).slice(0, 4);
-  } catch {
-    similar = [];
+  if (primaryCategory) {
+    try {
+      const res = await productsService.list({ categoryId: primaryCategory.id, limit: 9 });
+      similar = res.items.filter((p) => p.id !== product.id).slice(0, 4);
+    } catch {
+      similar = [];
+    }
   }
 
   return (
@@ -98,9 +105,9 @@ export default async function ProductPage({ params }: Props) {
           <li aria-hidden="true"><ChevronRight className="inline size-3" /></li>
           <li><Link href="/shop" className="hover:text-foreground">Shop</Link></li>
           <li aria-hidden="true"><ChevronRight className="inline size-3" /></li>
-          {product.category && (
+          {primaryCategory && (
             <>
-              <li><Link href={`/designs/${product.category.slug}`} className="hover:text-foreground">{product.category.name}</Link></li>
+              <li><Link href={`/designs/${primaryCategory.slug}`} className="hover:text-foreground">{primaryCategory.name}</Link></li>
               <li aria-hidden="true"><ChevronRight className="inline size-3" /></li>
             </>
           )}
@@ -115,7 +122,9 @@ export default async function ProductPage({ params }: Props) {
 
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            {product.category && <Badge variant="secondary">{product.category.name}</Badge>}
+            {(product.categories ?? []).map((c) => (
+              <Badge key={c.id} variant="secondary">{c.name}</Badge>
+            ))}
             {product.material && (
               <Badge variant="outline" className="capitalize">
                 {product.material.replace("-", " ")}

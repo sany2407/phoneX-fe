@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { type PickerModel } from "@/lib/live-devices";
 import { useDeviceCatalog } from "@/lib/stores/device-catalog-store";
-import { variantsService } from "@/lib/services/variants.service";
+import { productsService } from "@/lib/services/products.service";
 import { cn } from "@/lib/utils";
 
 // ─── device type config ────────────────────────────────────────────────────
@@ -274,12 +274,11 @@ export function DeviceFinder({ compact = false }: { compact?: boolean }) {
     if (!selectedModel) { setOptionsCount(null); return; }
     let cancelled = false;
     setOptionsCount(null);
-    variantsService
-      .getSkinsForModel(selectedModel.brandSlug, selectedModel.slug)
-      .then(({ variants }) => {
+    productsService
+      .getByModel(selectedModel.brandSlug, selectedModel.slug)
+      .then(({ products }) => {
         if (cancelled) return;
-        const products = new Set(variants.map((v) => v.product?.id).filter(Boolean));
-        setOptionsCount(products.size);
+        setOptionsCount(new Set(products.map((p) => p.id)).size);
       })
       .catch(() => { if (!cancelled) setOptionsCount(0); });
     return () => { cancelled = true; };

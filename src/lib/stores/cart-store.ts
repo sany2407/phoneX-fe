@@ -43,25 +43,33 @@ interface CartState {
 
 function toCartItem(apiItem: ApiCartItem): CartItem | null {
   try {
-    const variant  = apiItem.variant;
-    const product  = variant?.product;
-    const devModel = variant?.deviceModel;
+    const product = apiItem.product;
 
-    // Guard: if the backend didn't include variant details, skip this item
+    // Guard: if the backend didn't include product details, skip this item
     // rather than crashing the whole cart.
-    if (!variant || !product) return null;
+    if (!product) return null;
+
+    const devModel = product.deviceModel;
+    const modelName = devModel
+      ? `${devModel.brand?.name ?? ""} ${devModel.name}`.trim()
+      : "";
+    const isCustom = Boolean(apiItem.isCustomSkin || apiItem.customImageUrl);
 
     return {
       key:        apiItem.id,
-      kind:       "skin",
-      title:      product.name ?? "Skin",
-      subtitle:   devModel?.name ?? "",
-      deviceId:   devModel?.id ?? "",
-      deviceName: devModel?.name ?? "",
-      unitPrice:  Number(apiItem.unitPrice) || 0,
+      kind:       isCustom ? "custom" : "skin",
+      title:      isCustom ? product.name || "Custom skin" : product.name ?? "Skin",
+      subtitle:   devModel?.name ?? (isCustom ? "Custom print" : ""),
+      deviceId:   devModel?.id ?? product.deviceModelId ?? "",
+      deviceName: modelName,
+      unitPrice:  Number(product.price) || 0,
       qty:        apiItem.quantity,
-      thumb:      primaryImage(product),
-      refId:      apiItem.variantId,
+      thumb:      isCustom
+        ? apiItem.customImageUrl ?? primaryImage(product)
+        : primaryImage(product),
+      // Custom skins are added through /custom-skins/add-to-cart, never via
+      // the regular product cart endpoint (their carrier product is hidden).
+      refId:      isCustom ? undefined : apiItem.productId,
     };
   } catch {
     return null;
@@ -93,38 +101,52 @@ export const useCart = create<CartState>()(
 
       // ----------------------------------------------------------------
       // Add — optimistic local update, then post to server.
-      // We deliberately do NOT replace local items with the server
-      // response because the server may return items without full
-      // variant nesting, which would wipe the cart display.
+      // The local item stays visible exactly as added (we never replace the
+      // whole cart with the server response); once the server acknowledges,
+      // we only adopt its cart-item id so quantity/remove calls hit the
+      // right server row.
       // ----------------------------------------------------------------
 
       add: async (item) => {
         const { qty = 1, ...rest } = item;
+        const localKey = rest.key;
 
         // 1. Optimistic update — always visible immediately
         set((s) => {
-          const existing = s.items.find((i) => i.key === rest.key);
+          const existing = s.items.find((i) => i.key === localKey);
           if (existing) {
             return {
               items: s.items.map((i) =>
-                i.key === rest.key ? { ...i, qty: i.qty + qty } : i
+                i.key === localKey ? { ...i, qty: i.qty + qty } : i
               ),
             };
           }
           return { items: [...s.items, { ...rest, qty }] };
         });
 
-        // 2. If authenticated and has a variantId, also push to server cart
-        if (!isAuthenticated() || !item.refId) return;
+        // 2. If authenticated and this is a product-backed item, also push
+        //    to the server cart.
+        if (!isAuthenticated() || !item.refId || item.kind === "custom") return;
 
         try {
-          await cartService.addItem({
-            variantId: item.refId,
+          const serverItem = await cartService.addItem({
+            productId: item.refId,
             quantity: qty,
           });
-          // Server acknowledged — do NOT replace local items with response
-          // (server response may lack full nesting). Local state is authoritative
-          // for display; server cart is authoritative for checkout.
+          if (serverItem && typeof serverItem === "object" && serverItem.id) {
+            set((s) => ({
+              items: s.items.map((i) =>
+                i.key === localKey
+                  ? {
+                      ...i,
+                      key: serverItem.id,
+                      qty: Number(serverItem.quantity) || i.qty,
+                    }
+                  : i
+              ),
+            }));
+          }
+          // Server cart is authoritative for checkout; local state stays as-is.
         } catch {
           // Non-fatal — local cart still shows the item, syncToServer
           // at checkout will retry.
@@ -136,13 +158,18 @@ export const useCart = create<CartState>()(
       // ----------------------------------------------------------------
 
       remove: async (key) => {
+        const existing = get().items.find((i) => i.key === key);
+
         // Optimistic
         set((s) => ({ items: s.items.filter((i) => i.key !== key) }));
 
         if (!isAuthenticated()) return;
 
         try {
-          await cartService.removeItem(key);
+          // Custom items also live server-side under their cart-item id.
+          if (existing || !key.startsWith("skin:")) {
+            await cartService.removeItem(key);
+          }
           // Don't replace local state with server response
         } catch {
           // Non-fatal
@@ -164,6 +191,9 @@ export const useCart = create<CartState>()(
         }));
 
         if (!isAuthenticated()) return;
+
+        // Items still awaiting a server key can't be updated by id yet.
+        if (key.startsWith("skin:") || key.startsWith("custom:")) return;
 
         try {
           await cartService.updateItem(key, { quantity: clamped });
@@ -239,7 +269,7 @@ export const useCart = create<CartState>()(
       },
 
       /**
-       * Push any locally-added items (those with a refId/variantId) that
+       * Push any locally-added items (those with a refId/productId) that
        * haven't yet been synced to the server cart.
        * Called right before checkout to guarantee the server cart matches
        * what the user sees locally.
@@ -248,16 +278,20 @@ export const useCart = create<CartState>()(
         if (!isAuthenticated()) return;
 
         const { items } = get();
-        // Items that have a variantId (refId) can be pushed to the server.
-        const unsynced = items.filter((i) => i.refId);
+        // Product-backed items that haven't been acknowledged yet still
+        // carry their local `skin:<productId>` key. Custom items are
+        // pushed by the studio itself when they are added.
+        const unsynced = items.filter(
+          (i) => i.refId && i.kind !== "custom" && i.key.startsWith("skin:")
+        );
         if (unsynced.length === 0) return;
 
         set({ syncing: true, error: null });
         try {
-          // Add each item — the backend deduplicates by variantId.
+          // Add each item — the backend deduplicates by productId.
           for (const item of unsynced) {
             await cartService.addItem({
-              variantId: item.refId!,
+              productId: item.refId!,
               quantity: item.qty,
             });
           }

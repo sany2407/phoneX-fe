@@ -170,9 +170,16 @@ export interface ApiProduct {
   id: string;
   name: string;
   slug: string;
-  description?: string;
-  categoryId: string;
-  category?: ApiCategory;
+  description?: string | null;
+  deviceModelId: string;
+  /** Included by every product endpoint; carries brand + device type. */
+  deviceModel?: ApiDeviceModel;
+  categories?: ApiCategory[];
+  sku: string;
+  price: number | string;
+  comparePrice?: number | string | null;
+  stock: number;
+  reservedStock: number;
   material: string;
   finish: string;
   tags?: string[];
@@ -182,7 +189,8 @@ export interface ApiProduct {
   reviewCount: number;
   isActive: boolean;
   images: string[];
-  variants?: ApiVariant[];
+  /** Only returned by GET /products/:slug (approved reviews). */
+  reviews?: ApiReview[];
   createdAt: string;
   updatedAt: string;
 }
@@ -203,38 +211,20 @@ export interface ProductListParams {
 }
 
 // ---------------------------------------------------------------------------
-// Variants
-// ---------------------------------------------------------------------------
-
-export interface ApiVariant {
-  id: string;
-  productId: string;
-  product?: ApiProduct;
-  deviceModelId: string;
-  deviceModel?: ApiDeviceModel;
-  sku: string;
-  price: number | string;
-  comparePrice?: number | string | null;
-  stock: number;
-  isActive: boolean;
-  images?: string[];
-  createdAt: string;
-}
-
-// ---------------------------------------------------------------------------
 // Cart
 // ---------------------------------------------------------------------------
 
 export interface ApiCartItem {
   id: string;
-  variantId: string;
-  variant: ApiVariant & {
-    product: ApiProduct;
-    deviceModel: ApiDeviceModel;
-  };
+  cartId: string;
+  productId: string;
   quantity: number;
-  unitPrice: number;
-  totalPrice: number;
+  /** Customer-uploaded artwork URL for custom-skin items. */
+  customImageUrl?: string | null;
+  isCustomSkin?: boolean;
+  product: ApiProduct;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ApiCart {
@@ -243,11 +233,12 @@ export interface ApiCart {
   items: ApiCartItem[];
   subtotal: number;
   itemCount: number;
+  createdAt?: string;
   updatedAt: string;
 }
 
 export interface AddToCartPayload {
-  variantId: string;
+  productId: string;
   quantity: number;
 }
 
@@ -261,17 +252,17 @@ export interface UpdateCartItemPayload {
 
 export interface ApiWishlistItem {
   id: string;
-  variantId: string;
-  variant: ApiVariant & {
-    product: ApiProduct;
-    deviceModel: ApiDeviceModel;
-  };
-  addedAt: string;
+  wishlistId: string;
+  productId: string;
+  product: ApiProduct;
+  createdAt: string;
 }
 
 export interface ApiWishlist {
+  id?: string;
+  userId?: string;
   items: ApiWishlistItem[];
-  total: number;
+  total?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -358,30 +349,36 @@ export type ApiOrderStatus =
 
 export interface ApiOrderItem {
   id: string;
-  variantId: string;
-  variant: ApiVariant & {
-    product: ApiProduct;
-    deviceModel: ApiDeviceModel;
-  };
+  orderId?: string;
+  productId: string;
   quantity: number;
-  unitPrice: number;
-  totalPrice: number;
+  unitPrice: number | string;
+  totalPrice: number | string;
+  customImageUrl?: string | null;
+  isCustomSkin?: boolean;
+  product: ApiProduct;
 }
 
 export interface ApiOrder {
   id: string;
-  orderNumber: string;
+  orderNumber?: string;
   userId: string;
   items: ApiOrderItem[];
   subtotal: number;
   discount: number;
   shipping: number;
+  tax?: number;
   total: number;
   couponCode?: string;
   status: ApiOrderStatus;
   statusHistory: { status: ApiOrderStatus; note?: string; createdAt: string }[];
-  shippingAddress: ApiAddress;
+  /** The order's shipping address (backend relation name is `address`). */
+  address?: ApiAddress;
+  /** Legacy alias kept for older payloads. */
+  shippingAddress?: ApiAddress;
   paymentStatus: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+  user?: { id?: string; name?: string | null; email?: string | null; phone?: string | null } | null;
+  _count?: { items: number };
   createdAt: string;
   updatedAt: string;
 }
@@ -483,12 +480,13 @@ export interface ProductReviewsResponse {
 // ---------------------------------------------------------------------------
 
 export interface DashboardStats {
-  totalRevenue: number;
   totalOrders: number;
+  todayOrders: number;
+  pendingOrders: number;
   totalCustomers: number;
-  totalProducts: number;
-  recentOrders: ApiOrder[];
-  lowStockVariants: ApiVariant[];
+  lowStockProducts: number;
+  totalRevenue: number;
+  todayRevenue: number;
 }
 
 export interface OrderStatusBreakdown {
@@ -498,9 +496,8 @@ export interface OrderStatusBreakdown {
 
 export interface TopProduct {
   productId: string;
-  productName: string;
   totalSold: number;
-  revenue: number;
+  product?: ApiProduct;
 }
 
 export interface SalesDataPoint {
@@ -511,24 +508,22 @@ export interface SalesDataPoint {
 
 export interface CustomerSignupDataPoint {
   date: string;
-  count: number;
+  newCustomers: number;
 }
 
 // ---------------------------------------------------------------------------
 // Admin — Inventory
 // ---------------------------------------------------------------------------
 
-export interface InventoryItem {
-  variantId: string;
-  sku: string;
-  product: Pick<ApiProduct, "id" | "name" | "slug">;
-  deviceModel: Pick<ApiDeviceModel, "id" | "name" | "slug">;
-  stock: number;
-  price: number;
+/** Product-level inventory row (`GET /admin/inventory`). */
+export interface InventoryItem extends ApiProduct {
+  availableStock: number;
+  isLowStock: boolean;
 }
 
 export interface UpdateInventoryPayload {
   stock: number;
+  note?: string;
 }
 
 // ---------------------------------------------------------------------------
