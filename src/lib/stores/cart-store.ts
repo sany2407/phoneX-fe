@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { cartService } from "@/lib/services/cart.service";
+import { customSkinsService } from "@/lib/services/custom-skins.service";
 import { tokenStore } from "@/lib/api-client";
 import type { ApiCart, ApiCartItem } from "@/lib/api-types";
 import { primaryImage } from "@/lib/product-utils";
@@ -34,6 +35,7 @@ interface CartState {
   // Server-sync helpers
   syncFromServer: () => Promise<void>;
   syncToServer: () => Promise<void>;
+  adoptServerItem: (item: ApiCartItem) => void;
   setItems: (items: CartItem[]) => void;
 }
 
@@ -269,38 +271,116 @@ export const useCart = create<CartState>()(
       },
 
       /**
-       * Push any locally-added items (those with a refId/productId) that
-       * haven't yet been synced to the server cart.
-       * Called right before checkout to guarantee the server cart matches
-       * what the user sees locally.
+       * Reconcile the server-side cart with what the shopper actually sees
+       * locally, then refresh from the server. Called right before checkout.
+       *
+       * The local cart is the source of truth for *what* is being bought:
+       *   - local product-backed items get added / quantity-updated on the server
+       *   - server rows the shopper no longer sees locally are deleted, so
+       *     checkout cannot charge for leftovers (e.g. an item removed while
+       *     the delete request failed or a cart left over from another session).
+       *
+       * Errors propagate — checkout must not proceed against a stale server
+       * cart when the two cannot be reconciled.
        */
       syncToServer: async () => {
         if (!isAuthenticated()) return;
 
-        const { items } = get();
-        // Product-backed items that haven't been acknowledged yet still
-        // carry their local `skin:<productId>` key. Custom items are
-        // pushed by the studio itself when they are added.
-        const unsynced = items.filter(
-          (i) => i.refId && i.kind !== "custom" && i.key.startsWith("skin:")
-        );
-        if (unsynced.length === 0) return;
-
         set({ syncing: true, error: null });
         try {
-          // Add each item — the backend deduplicates by productId.
-          for (const item of unsynced) {
-            await cartService.addItem({
-              productId: item.refId!,
-              quantity: item.qty,
-            });
+          const localItems = get().items;
+          const serverCart = await cartService.get();
+          const serverItems = serverCart.items ?? [];
+
+          const matchedServerIds = new Set<string>();
+
+          for (const item of localItems) {
+            if (item.kind === "custom" || !item.refId) {
+              // Custom skins are created server-side and keyed by the server
+              // cart-item id. Keep a matching row, or push a locally-added
+              // custom design (saved-design "Add to cart") if its artwork is
+              // a hosted URL the backend can price.
+              if (serverItems.some((s) => s.id === item.key)) {
+                matchedServerIds.add(item.key);
+                continue;
+              }
+              if (
+                item.kind === "custom" &&
+                item.deviceId &&
+                item.thumb &&
+                /^https?:\/\//i.test(item.thumb)
+              ) {
+                const qty = Math.max(1, Math.min(9, item.qty));
+                const created = await customSkinsService.addToCart({
+                  deviceModelId: item.deviceId,
+                  customImageUrl: item.thumb,
+                  quantity: qty,
+                });
+                if (created?.id) matchedServerIds.add(created.id);
+                continue;
+              }
+              throw new Error(
+                "A custom skin in your cart couldn't be prepared for checkout. Please re-add it from the Studio."
+              );
+            }
+
+            // Product-backed item: find its row by id first (items that were
+            // already acknowledged), then by productId (items still carrying
+            // a local `skin:<productId>` key, or whose row id changed).
+            let row = serverItems.find((s) => s.id === item.key && !s.isCustomSkin);
+            if (!row) {
+              row = serverItems.find(
+                (s) => s.productId === item.refId && !s.isCustomSkin
+              );
+            }
+
+            const qty = Math.max(1, Math.min(9, item.qty));
+            if (row) {
+              matchedServerIds.add(row.id);
+              if (row.quantity !== qty) {
+                await cartService.updateItem(row.id, { quantity: qty });
+              }
+            } else {
+              const created = await cartService.addItem({
+                productId: item.refId,
+                quantity: qty,
+              });
+              if (created?.id) matchedServerIds.add(created.id);
+            }
           }
+
+          // Drop server rows that are not part of the visible cart.
+          for (const row of serverItems) {
+            if (!matchedServerIds.has(row.id)) {
+              await cartService.removeItem(row.id);
+            }
+          }
+
           // Refresh local state from the authoritative server cart.
-          const cart = await cartService.get();
-          set({ items: apiCartToItems(cart), syncing: false });
-        } catch {
-          set({ syncing: false });
+          const fresh = await cartService.get();
+          set({
+            items: apiCartToItems(fresh),
+            syncing: false,
+            error: null,
+          });
+        } catch (err) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Could not sync your cart. Please try again.";
+          set({ syncing: false, error: message });
+          throw err instanceof Error ? err : new Error(message);
         }
+      },
+
+      adoptServerItem: (apiItem) => {
+        const mapped = toCartItem(apiItem);
+        if (!mapped) return;
+        set((s) => ({
+          items: s.items.some((i) => i.key === mapped.key)
+            ? s.items.map((i) => (i.key === mapped.key ? mapped : i))
+            : [...s.items, mapped],
+        }));
       },
 
       setItems: (items) => set({ items }),
@@ -313,9 +393,40 @@ export const useCart = create<CartState>()(
 // Pure totals helper (unchanged API — used by checkout page)
 // ---------------------------------------------------------------------------
 
-export function cartTotals(items: CartItem[]) {
-  const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
+export const GST_RATE = 0.18;
+export const FREE_SHIPPING_THRESHOLD = 499;
+export const SHIPPING_FEE = 49;
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Mirrors the backend `orders.service.checkout` pricing so the amount shown
+ * at cart/checkout is exactly the amount Razorpay asks for:
+ *   discounted = subtotal - discount
+ *   shipping   = 0 when discounted >= ₹499, else ₹49
+ *   tax        = 18% GST on discounted subtotal
+ *   total      = discounted + shipping + tax
+ */
+export function cartTotals(items: CartItem[], discount = 0) {
+  const subtotal = round2(
+    items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0)
+  );
   const count = items.reduce((sum, i) => sum + i.qty, 0);
-  const shipping = subtotal === 0 || subtotal >= 499 ? 0 : 49;
-  return { subtotal, count, shipping, total: subtotal + shipping };
+  const appliedDiscount = Math.min(Math.max(0, discount), subtotal);
+  const discountedSubtotal = round2(subtotal - appliedDiscount);
+  const shipping =
+    discountedSubtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
+  const tax = round2(discountedSubtotal * GST_RATE);
+  const total = round2(discountedSubtotal + shipping + tax);
+  return {
+    subtotal,
+    discount: appliedDiscount,
+    discountedSubtotal,
+    count,
+    shipping,
+    tax,
+    total,
+  };
 }

@@ -154,11 +154,13 @@ export default function CheckoutPage() {
   }, [savedAddresses, selectedAddressId]);
 
   // ---- Totals ----
-  const totals = cartTotals(items);
+  // Mirrors backend checkout pricing: discount, then free shipping at ₹499+
+  // (after discount), 18% GST on the discounted subtotal.
   const discount = applied?.discountAmount ?? 0;
-  const freeShipping = applied?.discountType === "FREE_SHIPPING";
-  const shipping = freeShipping ? 0 : totals.shipping;
-  const total = Math.max(0, totals.subtotal - discount + shipping);
+  const totals = cartTotals(items, discount);
+  const shipping = totals.shipping;
+  const tax = totals.tax;
+  const total = totals.total;
 
   // ---- Validation ----
   function validate(): boolean {
@@ -644,6 +646,10 @@ export default function CheckoutPage() {
                 <dd className="tabular-nums">
                   {shipping === 0 ? "Free" : formatINR(shipping)}
                 </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted-foreground">GST (18%)</dt>
+                <dd className="tabular-nums">{formatINR(tax)}</dd>
               </div>
               <Separator className="my-3" />
               <div className="flex justify-between text-base font-semibold">

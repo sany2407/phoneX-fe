@@ -189,6 +189,10 @@ export default function CartPage() {
                     {totals.shipping === 0 ? "Free" : formatINR(totals.shipping)}
                   </dd>
                 </div>
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">GST (18%)</dt>
+                  <dd className="tabular-nums">{formatINR(totals.tax)}</dd>
+                </div>
                 <Separator className="my-3" />
                 <div className="flex justify-between text-base font-semibold">
                   <dt>Total</dt>

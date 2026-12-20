@@ -308,11 +308,14 @@ export function CustomizeClient() {
                   }
                   try {
                     const { customSkinsService } = await import("@/lib/services/custom-skins.service");
-                    await customSkinsService.addToCart({
+                    const added = await customSkinsService.addToCart({
                       deviceModelId: model.id,
                       customImageUrl: cloudinaryUrl,
                       quantity: 1,
                     });
+                    // Record the server row in the local cart so the cart,
+                    // badge and checkout all show the same items.
+                    if (added?.id) useCart.getState().adoptServerItem(added);
                     toast.success("Custom skin added to cart!");
                     router.push("/cart");
                   } catch {
