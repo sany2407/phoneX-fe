@@ -191,6 +191,8 @@ export interface ApiProduct {
   images: string[];
   /** Only returned by GET /products/:slug (approved reviews). */
   reviews?: ApiReview[];
+  /** Previous slugs, kept for 301 redirects to the canonical product URL. */
+  legacySlugs?: string[];
   createdAt: string;
   updatedAt: string;
 }

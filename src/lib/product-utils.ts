@@ -1,5 +1,29 @@
 import type { ApiProduct } from "@/lib/api-types";
 
+/**
+ * Primary category for a product. The backend orders categories by name, so
+ * categories[0] is stable and matches the canonical URL segment.
+ */
+export function primaryCategory<T extends { slug: string }>(p: {
+  categories?: T[];
+}): T | undefined {
+  return p.categories?.[0];
+}
+
+/**
+ * Canonical storefront path for a product: `/products/{category}/{slug}`.
+ * Falls back to `/products/{slug}` only when a product has no category.
+ */
+export function productPath(p: {
+  slug: string;
+  categories?: { slug: string }[];
+}): string {
+  const categorySlug = p.categories?.[0]?.slug;
+  return categorySlug
+    ? `/products/${categorySlug}/${p.slug}`
+    : `/products/${p.slug}`;
+}
+
 /** Stock that can actually be bought (total minus reserved units). */
 export function availableStock(
   p: Pick<ApiProduct, "stock" | "reservedStock">

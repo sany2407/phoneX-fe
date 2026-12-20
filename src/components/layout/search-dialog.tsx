@@ -16,6 +16,7 @@ import { useDeviceCatalog } from "@/lib/stores/device-catalog-store";
 import { categoriesService } from "@/lib/services/categories.service";
 import type { ApiCategory, ApiProduct } from "@/lib/api-types";
 import { productsService } from "@/lib/services/products.service";
+import { productPath } from "@/lib/product-utils";
 
 export function SearchDialog({
   open,
@@ -112,7 +113,7 @@ export function SearchDialog({
             {skins.length > 0 && (
               <CommandGroup heading="Skins">
                 {skins.map((s) => (
-                  <CommandItem key={s.id} value={`skin ${s.name}`} onSelect={() => go(`/products/${s.slug}`)}>
+                  <CommandItem key={s.id} value={`skin ${s.name}`} onSelect={() => go(productPath(s))}>
                     {s.name}
                   </CommandItem>
                 ))}

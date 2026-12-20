@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ImageOff } from "lucide-react";
 import type { ApiProduct } from "@/lib/api-types";
-import { priceView, primaryImage } from "@/lib/product-utils";
+import { priceView, primaryImage, productPath } from "@/lib/product-utils";
 import { DevicePhoto } from "@/components/device/device-photo";
 import { Price } from "@/components/shop/price";
 import { WishlistButton } from "@/components/shop/wishlist-button";
@@ -21,7 +21,7 @@ export function ProductCard({
   return (
     <article className={cn("group relative", className)}>
       <Link
-        href={`/products/${product.slug}`}
+        href={productPath(product)}
         className="block focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
         aria-label={`${product.name} skin`}
       >

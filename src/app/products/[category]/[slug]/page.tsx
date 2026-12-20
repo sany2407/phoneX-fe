@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import {
   ChevronRightIcon as ChevronRight,
   BlendingModeIcon as Droplets,
@@ -18,16 +18,26 @@ import { ProductBuyPanel } from "@/components/shop/product-buy-panel";
 import { ProductGrid } from "@/components/shop/product-grid";
 import { ProductReviews } from "@/components/shop/product-reviews";
 import { productsService } from "@/lib/services/products.service";
-import { priceView, inStock as hasStock } from "@/lib/product-utils";
+import {
+  primaryCategory as getPrimaryCategory,
+  priceView,
+  inStock as hasStock,
+  productPath,
+} from "@/lib/product-utils";
 import type { ApiProduct } from "@/lib/api-types";
 import { formatINR } from "@/lib/utils";
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = { params: Promise<{ category: string; slug: string }> };
 
 export async function generateStaticParams() {
   try {
     const { items } = await productsService.list({ limit: 100 });
-    return items.map((p) => ({ slug: p.slug }));
+    return items
+      .filter((p) => Boolean(p.categories?.[0]?.slug))
+      .map((p) => ({
+        category: p.categories![0].slug,
+        slug: p.slug,
+      }));
   } catch {
     return [];
   }
@@ -49,11 +59,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const modelLabel = product.deviceModel
       ? `${product.deviceModel.brand?.name ?? ""} ${product.deviceModel.name}`.trim()
       : "";
+    const canonical = productPath(product);
     return {
       title: price != null ? `${title} · ${formatINR(price)}` : title,
       description: `${product.name} ${categoryWords} skin${modelLabel ? ` for ${modelLabel}` : " for phones & laptops"}.${finishWords ? ` ${finishWords} finish.` : ""} Precision cut with camera and port cutouts.`,
-      alternates: { canonical: `/products/${slug}` },
-      openGraph: { title, type: "website" },
+      alternates: { canonical },
+      openGraph: { title, type: "website", url: canonical },
     };
   } catch {
     return {};
@@ -61,7 +72,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ProductPage({ params }: Props) {
-  const { slug } = await params;
+  const { category, slug } = await params;
   let product;
   try {
     product = await productsService.getBySlug(slug);
@@ -69,9 +80,18 @@ export default async function ProductPage({ params }: Props) {
     notFound();
   }
 
+  const primaryCat = getPrimaryCategory(product);
+  if (!primaryCat) notFound();
+
+  // Legacy slugs and secondary/mismatched category segments 301 to the
+  // single canonical URL: /products/{primary-category}/{current-slug}.
+  if (category !== primaryCat.slug || slug !== product.slug) {
+    permanentRedirect(productPath(product));
+  }
+
   const { discountPct } = priceView(product);
   const inStock = hasStock(product);
-  const primaryCategory = product.categories?.[0];
+  const primaryCategory = primaryCat;
 
   // Compatible device — one design = one product, cut for a single model.
   const compat: { key: string; brandSlug?: string; brandName?: string; modelSlug: string; modelName: string }[] = [];

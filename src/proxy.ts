@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { API_BASE_URL } from "@/lib/api-base";
 
 /**
  * Route protection middleware.
@@ -43,11 +44,81 @@ function isAuthPage(pathname: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Product URL canonicalization (/products/{category}/{descriptive-slug})
+// ---------------------------------------------------------------------------
+
+const PRODUCT_CANONICAL_TTL_MS = 5_000;
+const productCanonicalCache = new Map<
+  string,
+  { canonicalPath: string | null; expiresAt: number }
+>();
+
+/**
+ * Resolve a product slug (current OR legacy) to its canonical storefront path.
+ * Cached briefly so verifying canonical URLs does not double API traffic.
+ */
+async function resolveCanonicalProductPath(slug: string): Promise<string | null> {
+  const now = Date.now();
+  const cached = productCanonicalCache.get(slug);
+  if (cached && cached.expiresAt > now) return cached.canonicalPath;
+
+  let canonicalPath: string | null = null;
+  try {
+    const res = await fetch(
+      `${API_BASE_URL}/products/${encodeURIComponent(slug)}`,
+      { headers: { Accept: "application/json" }, cache: "no-store" }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        data?: { slug?: string; categories?: { slug?: string }[] };
+      };
+      const product = json.data ?? json;
+      const categorySlug = (product as { categories?: { slug?: string }[] })
+        ?.categories?.[0]?.slug;
+      const currentSlug = (product as { slug?: string })?.slug;
+      if (categorySlug && currentSlug) {
+        canonicalPath = `/products/${categorySlug}/${currentSlug}`;
+      }
+    }
+  } catch {
+    // Fail open — the page itself handles API/not-found states.
+  }
+
+  if (productCanonicalCache.size > 500) productCanonicalCache.clear();
+  productCanonicalCache.set(slug, {
+    canonicalPath,
+    expiresAt: now + PRODUCT_CANONICAL_TTL_MS,
+  });
+  return canonicalPath;
+}
+
+// ---------------------------------------------------------------------------
 // Middleware
 // ---------------------------------------------------------------------------
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // ---- Product URL canonicalization ---------------------------------------
+  // Old flat URLs (/products/<slug>), legacy slugs and wrong/missing category
+  // segments get a real HTTP 301 to /products/{category}/{slug}.
+  if (pathname.startsWith("/products/")) {
+    const segments = pathname.split("/").filter(Boolean); // ["products", ...]
+    if (segments.length === 2 || segments.length === 3) {
+      let slug = segments[segments.length - 1];
+      try {
+        slug = decodeURIComponent(slug);
+      } catch {
+        // keep raw segment
+      }
+      const canonicalPath = await resolveCanonicalProductPath(slug);
+      if (canonicalPath && canonicalPath !== pathname) {
+        const target = new URL(canonicalPath, request.url);
+        target.search = request.nextUrl.search;
+        return NextResponse.redirect(target, 301);
+      }
+    }
+  }
 
   const token = request.cookies.get("phonex_access_token")?.value;
   const role  = request.cookies.get("phonex_role")?.value ?? "";

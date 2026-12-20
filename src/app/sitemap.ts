@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { API_BASE_URL } from "@/lib/api-base";
+import { productPath } from "@/lib/product-utils";
 
 const BASE = "https://phonex.in";
 const API = API_BASE_URL;
@@ -18,6 +19,7 @@ async function get<T>(path: string): Promise<T[]> {
 
 type SlugRow = { slug: string };
 type BrandRow = { id: string; slug: string };
+type ProductRow = { slug: string; categories?: { slug: string }[] };
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes = [
@@ -37,7 +39,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }));
 
   const [products, categories, brands, types] = await Promise.all([
-    get<SlugRow>("/products?limit=100"),
+    get<ProductRow>("/products?limit=100"),
     get<SlugRow>("/categories"),
     get<BrandRow>("/devices/brands"),
     get<{ slug: string }>("/devices/types"),
@@ -51,12 +53,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }))
   );
 
-  const productUrls = products.map((s) => ({
-    url: `${BASE}/products/${s.slug}`,
-    lastModified: new Date(),
-    changeFrequency: "monthly" as const,
-    priority: 0.8,
-  }));
+  const productUrls = products.flatMap((s) => {
+    if (!s.categories?.[0]?.slug) return [];
+    return [
+      {
+        url: `${BASE}${productPath(s)}`,
+        lastModified: new Date(),
+        changeFrequency: "monthly" as const,
+        priority: 0.8,
+      },
+    ];
+  });
 
   const categoryUrls = categories.map((c) => ({
     url: `${BASE}/designs/${c.slug}`,
